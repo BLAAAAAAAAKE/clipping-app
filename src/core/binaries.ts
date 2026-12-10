@@ -1,0 +1,70 @@
+// Locate the yt-dlp / ffmpeg / ffprobe sidecars, and update yt-dlp in place (NFR-4).
+import { existsSync, mkdirSync, copyFileSync, chmodSync } from 'node:fs';
+import { delimiter, join } from 'node:path';
+import { AppError } from './errors';
+import { run } from './proc';
+
+export interface Binaries {
+  ytdlp: string;
+  ffmpeg: string;
+  ffprobe: string;
+}
+
+type Name = keyof Binaries;
+const FILE: Record<Name, string> = { ytdlp: 'yt-dlp', ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' };
+const ENV: Record<Name, string> = { ytdlp: 'CLIP_YTDLP', ffmpeg: 'CLIP_FFMPEG', ffprobe: 'CLIP_FFPROBE' };
+const exe = (n: string) => (process.platform === 'win32' ? `${n}.exe` : n);
+
+export function findBinary(name: Name, searchDirs: string[]): string | null {
+  const override = process.env[ENV[name]];
+  if (override && existsSync(override)) return override;
+  const dirs = [...searchDirs, ...(process.env.PATH ?? '').split(delimiter).filter(Boolean)];
+  for (const d of dirs) {
+    const p = join(d, exe(FILE[name]));
+    if (existsSync(p)) return p;
+  }
+  return null;
+}
+
+export function resolveBinaries(searchDirs: string[]): { bins: Partial<Binaries>; missing: Name[] } {
+  const bins: Partial<Binaries> = {};
+  const missing: Name[] = [];
+  for (const n of Object.keys(FILE) as Name[]) {
+    const p = findBinary(n, searchDirs);
+    if (p) bins[n] = p;
+    else missing.push(n);
+  }
+  return { bins, missing };
+}
+
+export function requireBinaries(searchDirs: string[]): Binaries {
+  const { bins, missing } = resolveBinaries(searchDirs);
+  if (missing.length) {
+    const names = missing.map((m) => FILE[m]).join(', ');
+    throw new AppError('MISSING_BINARY', `Required program not found: ${names}.`, `Put ${names} in the app's bin folder or on your PATH (searched: ${searchDirs.join(', ')}).`);
+  }
+  return bins as Binaries;
+}
+
+export async function binaryVersion(bin: string, kind: Name): Promise<string> {
+  const r = await run(bin, kind === 'ytdlp' ? ['--version'] : ['-version']);
+  const first = r.stdout.split(/\r?\n/)[0] ?? '';
+  return kind === 'ytdlp' ? first.trim() : (first.match(/version\s+(\S+)/)?.[1] ?? first.trim());
+}
+
+/**
+ * Update yt-dlp. Bundled sidecars may live in a read-only install folder, so the binary is first
+ * copied into a writable per-user folder (which is searched first) and updated there with `-U`.
+ */
+export async function updateYtDlp(current: string, userBinDir: string): Promise<{ path: string; output: string; version: string }> {
+  mkdirSync(userBinDir, { recursive: true });
+  const target = join(userBinDir, exe('yt-dlp'));
+  if (current !== target) {
+    copyFileSync(current, target);
+    if (process.platform !== 'win32') chmodSync(target, 0o755);
+  }
+  const r = await run(target, ['-U']);
+  const output = (r.stdout + '\n' + r.stderr).trim();
+  if (r.code !== 0) throw new AppError('UNKNOWN', 'yt-dlp update failed.', output.split(/\r?\n/).slice(-2).join(' '));
+  return { path: target, output, version: await binaryVersion(target, 'ytdlp') };
+}

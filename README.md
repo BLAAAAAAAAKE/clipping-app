@@ -1,0 +1,119 @@
+# Clipping App
+
+Paste a YouTube URL and get a **~60-second highlight video** made from the parts viewers replay most
+(YouTube's "Most replayed" graph). The output is **vertical 9:16 by default**, ready for TikTok and YouTube Shorts.
+**Batch mode** handles a whole list of URLs in one go. Runs entirely on your machine. See [SPEC.md](SPEC.md) for
+the original spec. Vertical export and batch mode were added on top of it.
+
+> Personal-use tool. Downloading YouTube content with third-party tools may break YouTube's Terms of
+> Service, and clips can contain copyrighted material. You are responsible for how you use it.
+
+## Quick start
+
+Requirements: Node.js 20+ (tested on 26).
+
+```bash
+npm install
+npm run fetch-binaries   # downloads yt-dlp, ffmpeg, ffprobe into ./bin
+npm run dev              # desktop app with hot reload
+```
+
+### Install the desktop app (Windows)
+
+```bash
+npm run dist:win         # → dist/Clipping App Setup 0.1.0.exe
+```
+
+`npm run dist:mac` builds a `.dmg`. Run it on a Mac after `npm run fetch-binaries` there, because `bin/` must
+hold binaries for the target OS. The macOS and Linux paths are untested.
+
+### CLI (milestone M1)
+
+```bash
+npm run build
+node clip.js "https://youtu.be/dQw4w9WgXcQ"                 # 60s highlight, sections mode
+node clip.js <url> -t 30 -e both -o ~/Clips                  # 30s, combined + individual clips
+node clip.js <url> -d full --keep-source --no-crossfade
+node clip.js <url> --plan                                    # print the chosen segments only
+node clip.js <url> --plan --ignore-heatmap                   # try the fallback chain
+node clip.js <url> --landscape                               # keep the original shape
+node clip.js <url> --reframe crop                            # vertical, cropped to fill
+node clip.js <url1> <url2> <url3>                            # batch: several URLs
+node clip.js --batch urls.txt                                # batch: one URL per line in a file
+```
+
+## Using the app
+
+Pick **Single** or **Batch** at the top.
+
+### Single
+
+1. Paste a URL and click **Analyze**. The app shows the replay heatmap with the auto-picked segments and the
+   total length (for example "58.4s / 60s"), plus the method it used: *Most Replayed*, *Chapters*,
+   *Audio peaks* or *Even sampling*.
+2. Adjust the segments if you want:
+   - Drag a segment's edges to trim or extend it.
+   - Drag its middle to move it.
+   - Click an empty spot on the graph to add a segment around the nearest peak.
+   - Select a segment and press **Delete** (or click ×) to remove it.
+   - Switch the target between 30, 60 and 90s.
+   - **▶ Preview** opens that moment on YouTube in your browser.
+3. Pick the output folder, the download mode (*Sections only* or *Full video*) and the export mode
+   (*Combined*, *Individual clips* or *Both*). Then click **Create Clip**. You can cancel at any stage.
+4. When it finishes, the app lists the files it made, with **Open** and **Show in folder** buttons.
+
+### Batch
+
+Paste a list of URLs (one per line). The app shows how many are ready and skips duplicates and anything that
+isn't a video link. Pick the target and output options, then click **Start batch**. Each video gets the
+automatic segment picks and is exported one after another. If one fails (deleted, private and so on), the rest
+keep going. **Retry failed** re-runs only the ones that didn't finish, and **Cancel batch** stops the current
+video and the rest of the queue. To fine-tune one video by hand, use Single mode.
+
+### Shape (TikTok / Shorts)
+
+- **9:16 Vertical** (default) renders 1080×1920.
+  - *Fit + blurred background* shows the whole frame over a blurred copy of itself.
+  - *Crop to fill* fills the screen by cropping the sides.
+- **Original** keeps the source's shape, capped at 1080p.
+
+Vertical files end in `_vertical.mp4`.
+
+Output layout:
+
+```
+<chosen folder>/<title>_<videoId>/            (_2, _3… if it already exists; nothing is overwritten)
+├── <title>_highlights_60s_vertical.mp4      (no _vertical suffix with "Original" shape)
+├── clip_01_00-12-34_to_00-12-46_vertical.mp4
+└── <title>_full.mp4                           (full mode + "keep source" only)
+```
+
+Settings (⚙) control the defaults (including shape), max resolution, crossfade, padding and minimum segment length. They also
+let you update yt-dlp from inside the app, which helps when YouTube changes break downloads. Settings are
+stored in `%APPDATA%\Clipping App\settings.json` (CLI: `~/.clipping-app/settings.json`).
+
+## Development
+
+| Command | What it does |
+|---|---|
+| `npm test` | Unit tests: selector, fallbacks, URL table, ffmpeg arg snapshots, output folder, jobs, errors |
+| `npm run test:e2e` | Real downloads of a public video: both download modes, length ±1s, cancel, deleted video |
+| `npm run typecheck` | TypeScript check |
+| `npm run build` | Builds the Electron bundles into `out/` and the CLI into `clip.js` |
+
+Layout:
+
+- `src/core/`: UI-agnostic core shared by the app and the CLI.
+  - Pure modules: `selector.ts` (§5 algorithm), `fallback.ts`, `urls.ts`, `names.ts`, and `renderer.ts` (ffmpeg args).
+  - Modules that do I/O: `metadata.ts`, `downloader.ts`, `audio.ts`, `output.ts`, `jobs.ts`, `settings.ts`, and `pipeline.ts`, which runs the whole flow.
+- `src/main/`: Electron main process (IPC, native folder picker). `src/preload/` is the context-isolated bridge.
+- `src/renderer/`: React UI.
+  - `HeatmapEditor.tsx`: the SVG graph with draggable segments.
+  - `BatchView.tsx`: batch mode.
+  - `OutputOptions.tsx`: output choices shared by both modes.
+- `cli/clip.ts`: the CLI.
+- `scripts/fetch-binaries.mjs`: downloads the sidecar binaries.
+
+Sidecars are searched in this order: `%APPDATA%\Clipping App\bin` (where in-app updates go), the packaged
+`resources/bin`, then `./bin`, then `PATH`. You can override them with `CLIP_YTDLP`, `CLIP_FFMPEG` and
+`CLIP_FFPROBE`.

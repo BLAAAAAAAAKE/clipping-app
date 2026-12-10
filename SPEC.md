@@ -1,0 +1,262 @@
+# SPEC: Clipping App ("Most Replayed" Highlight Clipper)
+
+**Status:** Draft v0.2
+**Last updated:** 2026-12-09
+
+---
+
+## 1. Overview
+
+A desktop app. The user pastes a YouTube URL, and the app makes a **one-minute highlight video** from the parts viewers replay most. YouTube's "Most replayed" graph is the heatmap that shows above the progress bar. The app reads that data, picks the peak segments, cuts them out, joins them, and exports one MP4 of about 60 seconds.
+
+### 1.1 Goals
+- Go from a YouTube URL to a ~60s highlight MP4 in a single action.
+- Use YouTube's own engagement data (the replay heatmap) to choose segments. No guessing.
+- Run fully on the user's machine. No backend server.
+- Let the user preview the chosen segments and adjust them before export.
+
+### 1.2 Non-Goals (v1)
+- Uploading or posting clips back to YouTube, TikTok, and so on.
+- Accounts, cloud sync, or a hosted web version.
+- AI captions, reframing to vertical video, or effects. (Possible v2 work.)
+- Platforms other than YouTube.
+
+---
+
+## 2. Users & Use Cases
+
+| User | Use case |
+|---|---|
+| Casual viewer | "Give me the best minute of this 2-hour stream." |
+| Content creator | Grab highlight material from long videos for review or reference. |
+| Student / researcher | Find quickly which parts of a lecture or talk got the most engagement. |
+
+---
+
+## 3. User Flow
+
+1. **Input:** The user pastes a YouTube URL and clicks **Analyze**.
+2. **Fetch metadata:** The app gets the title, duration, thumbnail, and replay heatmap.
+3. **Preview:** The app shows the heatmap as a graph, with the auto-selected segments highlighted, and the total length (e.g. "58.4s / 60s").
+4. **Adjust (optional):** The user can:
+   - drag segment edges to trim or extend
+   - remove a segment, or add one by clicking another peak
+   - change the target length (30 / 60 / 90s; default 60)
+5. **Choose output:** The user picks a destination folder with a native folder picker (it remembers the last one used). They also choose:
+   - **Download mode:** sections only (default) or full video (see §4.4)
+   - **Export mode:** combined highlight, individual clips, or both (see §4.7)
+6. **Export:** The user clicks **Create Clip**. The app downloads the video (or only the needed sections), cuts the segments, and writes the output files to the chosen folder.
+7. **Done:** The app lists the files it created, with **Open** / **Show in folder** buttons.
+
+---
+
+## 4. Functional Requirements
+
+### 4.1 URL Input
+- **FR-1:** Accept these URL formats: `youtube.com/watch?v=`, `youtu.be/`, `youtube.com/shorts/`, `youtube.com/live/`.
+- **FR-2:** Reject playlists and channel URLs with a clear error message.
+- **FR-3:** Check the URL format before making any network call.
+
+### 4.2 Heatmap Retrieval
+- **FR-4:** Get "Most replayed" data with `yt-dlp` (its `heatmap` field). Each entry is `{start_time, end_time, value}`, where `value` is normalized to 0.0–1.0. There are usually about 100 evenly spaced buckets.
+- **FR-5:** If the video has no heatmap (common for new, low-view, or short videos), use the fallback chain in §5.3 and tell the user which method was used.
+
+### 4.3 Segment Selection
+- **FR-6:** Pick segments with the algorithm in §5. The total must be ≤ the target length (default 60s) and ≥ 90% of it when the video is long enough.
+- **FR-7:** If the video is shorter than the target length, export the whole video and show a notice.
+- **FR-8:** Segments in the output stay in **chronological order**.
+
+### 4.4 Download & Processing
+- **FR-9:** Support two download modes:
+  - **Sections only (default):** download only the selected time ranges (`yt-dlp --download-sections`). This is faster and uses less disk.
+  - **Full video:** download the whole video once (`yt-dlp -f "bv*[height<=1080]+ba/b" --merge-output-format mp4`), then cut every segment from that local file. Use this when the user wants to keep the source, or when section downloads fail.
+- **FR-9a:** In full-video mode, the user can keep the source video (it is saved to the output folder as `<sanitized-title>_full.mp4`) or have it deleted after export (default: delete).
+- **FR-10:** Cut and join with `ffmpeg`. Re-encode at the cut points so cuts are frame-accurate and don't snap to keyframes.
+- **FR-11:** Add a short crossfade (default 0.25s, configurable, can be off) between segments.
+- **FR-12:** Output H.264 + AAC MP4. Resolution: the source's, capped at 1080p by default.
+- **FR-13:** Default file name: `<sanitized-title>_highlights_<target>s.mp4`. The output goes to the folder chosen in the picker (FR-20). If none has been chosen yet, the default is the user's Videos/Downloads folder.
+
+### 4.5 Progress & Errors
+- **FR-14:** Show stage progress: Fetching info → Downloading (n/m segments, %) → Processing → Done.
+- **FR-15:** The user can cancel at any stage. Temp files are deleted on cancel.
+- **FR-16:** Show readable messages for: invalid URL, private/age-restricted/region-locked video, live stream still in progress, no network, missing binaries, and yt-dlp extraction failure (with a hint to update yt-dlp).
+
+### 4.6 Settings
+- **FR-17:** Settings: output folder, default target length, max resolution, crossfade on/off, padding seconds (see §5), default download mode, default export mode, keep source video on/off.
+- **FR-18:** Store settings in a local JSON config file.
+
+### 4.7 Output Folder & Individual Clips
+- **FR-19:** Support three export modes:
+  - **Combined:** one ~60s highlight MP4 (the v0.1 behavior).
+  - **Individual clips:** each selected segment saved as its own MP4, with no crossfades.
+  - **Both:** the combined highlight plus the individual clips.
+- **FR-20:** Before export, the user picks the destination with the OS's native folder picker (Tauri `dialog.open({ directory: true })` / Electron `dialog.showOpenDialog({ properties: ['openDirectory'] })`). The last folder used is remembered.
+- **FR-21:** Inside the chosen folder, create a subfolder for each video so files from different videos don't mix:
+  ```
+  <chosen folder>/
+  └── <sanitized-title>_<videoId>/
+      ├── <sanitized-title>_highlights_60s.mp4     (combined / both)
+      ├── clip_01_00-12-34_to_00-12-46.mp4         (individual / both)
+      ├── clip_02_00-31-05_to_00-31-20.mp4
+      ├── ...
+      └── <sanitized-title>_full.mp4               (only if source is kept)
+  ```
+- **FR-22:** Individual clip names include the order and the source timestamps, so the user can find each moment in the original video.
+- **FR-23:** If the subfolder already exists, add a numeric suffix (`_2`, `_3`, …) to the new folder name. Never overwrite existing files.
+- **FR-24:** Before downloading, check that the chosen folder can be written to and has enough free space (estimate from the format size that yt-dlp reports). If either check fails, show an error.
+
+---
+
+## 5. Segment Selection Algorithm
+
+### 5.1 Inputs
+- `heatmap`: list of `{start, end, value}` buckets
+- `duration`: video length (s)
+- `target`: desired total length (default 60s)
+- `min_seg`: shortest segment allowed (default 4s)
+- `pad`: seconds added before each peak for context (default 1.5s)
+
+### 5.2 Steps
+1. **Smooth:** Run a 3-bucket moving average over `value` so one-bucket spikes count less.
+2. **Skip the intro:** Lower the weight of buckets in the first 3% of the video. Viewers often replay the start just because it auto-plays, not because it's a highlight.
+3. **Rank:** Sort buckets by smoothed value, highest first.
+4. **Greedy pick:** Go through the buckets in ranked order. Add a bucket's range if the total stays ≤ `target`. Stop once the total is ≥ 90% of `target`.
+5. **Merge:** Join picked ranges that touch or are within 2s of each other.
+6. **Pad & clamp:** Extend each range by `pad` at the start. Clamp to `[0, duration]`. Merge again if ranges now overlap.
+7. **Trim to fit:** If padding pushed the total over `target`, trim the lowest-value segment first.
+8. **Enforce `min_seg`:** Drop or extend any segment shorter than `min_seg`.
+9. **Sort** the final segments by start time.
+
+### 5.3 Fallback Chain (no heatmap)
+1. **Chapters:** If the video has chapters, take the middle part of the most evenly spread chapters.
+2. **Audio energy:** Download the audio only. Compute RMS loudness per second. Treat loud peaks the way heatmap peaks are treated.
+3. **Even sampling:** As a last resort, take 6 × 10s slices spread evenly across the video.
+
+The UI always shows which method was used ("Based on: Most Replayed" / "Chapters" / "Audio peaks" / "Even sampling").
+
+---
+
+## 6. Architecture
+
+```
+┌──────────────────────────────────────────────┐
+│               Desktop UI (renderer)          │
+│  URL input · heatmap graph · segment editor  │
+└──────────────────┬───────────────────────────┘
+                   │ IPC
+┌──────────────────▼───────────────────────────┐
+│               Core (main process)            │
+│  ┌───────────┐ ┌────────────┐ ┌───────────┐  │
+│  │ Metadata  │ │ Selector   │ │ Renderer  │  │
+│  │ (yt-dlp)  │ │ (§5 algo)  │ │ (ffmpeg)  │  │
+│  └───────────┘ └────────────┘ └───────────┘  │
+│        Job queue · temp dir · settings       │
+└──────────────────┬───────────────────────────┘
+                   │ child processes
+        ┌──────────▼─────────┐  ┌─────────────┐
+        │   yt-dlp binary    │  │ ffmpeg bin  │
+        └────────────────────┘  └─────────────┘
+```
+
+### 6.1 Proposed Stack
+| Layer | Choice | Why |
+|---|---|---|
+| Shell | **Tauri** (Rust) or **Electron** (Node) | Tauri is smaller and lighter; Electron is easier if you stay all-JS. |
+| UI | React + TypeScript | Familiar, with good charting libraries. |
+| Heatmap graph | Recharts or a custom canvas | Simple area chart with draggable range overlays. |
+| Download | `yt-dlp` (bundled as a sidecar binary) | The only reliable way to get the heatmap and sections. |
+| Video processing | `ffmpeg` (bundled sidecar) | Cutting, joining, crossfades, encoding. |
+| Selector | TypeScript module (pure function) | Easy to unit test without the app running. |
+
+### 6.2 Key Modules
+- **`metadata.ts`**: runs `yt-dlp -J <url>` and parses `duration`, `title`, `heatmap`, `chapters`, `thumbnail`.
+- **`selector.ts`**: `selectSegments(heatmap, duration, opts) → Segment[]`. Pure, with no I/O.
+- **`downloader.ts`**: in sections mode, runs `yt-dlp --download-sections "*start-end"` for each segment; in full mode, downloads the whole video once. Reports progress and supports cancel.
+- **`renderer.ts`**: builds the ffmpeg commands: one per segment for individual clips (`-ss <start> -to <end>`), and trim + `xfade`/`acrossfade` + concat for the combined highlight.
+- **`output.ts`**: shows the folder picker, creates the per-video subfolder, resolves name conflicts, and checks permissions and free space.
+- **`jobs.ts`**: one active job at a time in v1. Tracks state, temp dir, and cancellation.
+
+### 6.3 Data Types
+```ts
+type HeatBucket = { start: number; end: number; value: number }; // value 0..1
+type Segment    = { start: number; end: number; score: number };
+type Source     = 'heatmap' | 'chapters' | 'audio' | 'even';
+
+interface ClipPlan {
+  videoId: string;
+  title: string;
+  duration: number;
+  target: number;
+  source: Source;
+  segments: Segment[];
+  totalLength: number;
+}
+
+type DownloadMode = 'sections' | 'full';
+type ExportMode   = 'combined' | 'individual' | 'both';
+
+interface ExportOptions {
+  outputDir: string;      // chosen via folder picker
+  downloadMode: DownloadMode;
+  exportMode: ExportMode;
+  keepSource: boolean;    // only applies to 'full'
+}
+```
+
+---
+
+## 7. Non-Functional Requirements
+
+- **NFR-1 Performance:** For a 1-hour 1080p video on a ~50 Mbps connection, URL → finished MP4 takes under 60s. Analyzing alone takes under 5s.
+- **NFR-2 Platforms:** Windows 10+, macOS 12+. Linux is best-effort.
+- **NFR-3 Disk:** Temp files go in an app temp folder and are deleted after each job, including on failure or cancel.
+- **NFR-4 Updates:** YouTube changes often and breaks yt-dlp. The app should let the user update the yt-dlp binary in-app (`yt-dlp -U` or replacing the sidecar).
+- **NFR-5 Privacy:** No telemetry, no accounts. The only network traffic goes to YouTube (through yt-dlp) and update checks.
+- **NFR-6 Security:** Never build shell commands by joining strings. Pass args as arrays to `spawn`. Validate the URL and video ID with a regex before passing them to yt-dlp. Sanitize output file names.
+
+---
+
+## 8. Legal / Policy Considerations
+
+- Downloading YouTube content with third-party tools may break **YouTube's Terms of Service**. The highlight clips can also contain copyrighted material.
+- Mitigations for v1:
+  - Present the app as a **personal-use tool** (study, reference, fair-use commentary).
+  - Show a one-time notice on first launch that the user is responsible for following YouTube's ToS and copyright law.
+  - Don't build in any posting or redistribution features.
+- If this ever becomes a public or commercial product, get a real legal review first.
+
+---
+
+## 9. Testing Plan
+
+| Area | Approach |
+|---|---|
+| `selector.ts` | Unit tests with synthetic heatmaps: a single peak, flat line, many tiny spikes, peak at the very start or end, video < target, adjacent peaks that should merge. |
+| URL parsing | A table of valid and invalid URLs. |
+| ffmpeg command builder | Snapshot tests of the generated arg arrays. |
+| End-to-end | A small fixed list of public, long-lived test videos. Check output length is within ±1s of the planned total and the file plays. |
+| Output folder | Each export mode writes the expected files; an existing subfolder gets a suffix and nothing is overwritten; a read-only folder and a full disk show errors before download starts. |
+| Download modes | Sections and full mode produce clips with the same timing (±1 frame). |
+| Failure cases | Private video, deleted video, no network, missing ffmpeg, cancel mid-download. |
+
+---
+
+## 10. Milestones
+
+| # | Milestone | Done when |
+|---|---|---|
+| M1 | CLI prototype | `node clip.js <url>` produces a 60s MP4 from heatmap data. |
+| M2 | Selector hardened | All selector unit tests pass, including the fallbacks. |
+| M3 | Desktop shell | Tauri/Electron app with URL input → export, plus progress and cancel, folder picker, and the export modes. |
+| M4 | Preview & editor | Heatmap graph with draggable segments; edits change the export. |
+| M5 | Polish | Settings, error messages, yt-dlp updater, first-run notice, installers. |
+
+---
+
+## 11. Open Questions
+
+1. **Tauri vs. Electron?** Pick based on whether you want to write Rust for the core.
+2. **Crossfade or hard cuts by default?** Crossfades look smoother; hard cuts render faster.
+3. **Fallback behavior:** When there's no heatmap, auto-fallback silently, or ask the user first?
+4. **Vertical (9:16) export** for Shorts/TikTok: v2, or worth adding to v1?
+5. **Batch mode:** Queue several URLs at once? (Out of scope for v1 as written.)

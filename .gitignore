@@ -1,0 +1,8 @@
+node_modules/
+dist/
+target/
+*.exe
+*.mp4
+*.webm
+.env
+out/
