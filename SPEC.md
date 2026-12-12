@@ -1,7 +1,7 @@
 # SPEC: Clipping App ("Most Replayed" Highlight Clipper)
 
-**Status:** Draft v0.2
-**Last updated:** 2026-12-09
+**Status:** Draft v0.3
+**Last updated:** 2026-12-11
 
 ---
 
@@ -18,8 +18,12 @@ A desktop app. The user pastes a YouTube URL, and the app makes a **one-minute h
 ### 1.2 Non-Goals (v1)
 - Uploading or posting clips back to YouTube, TikTok, and so on.
 - Accounts, cloud sync, or a hosted web version.
-- AI captions, reframing to vertical video, or effects. (Possible v2 work.)
+- Effects, and AI features beyond local auto captions (§4.8).
 - Platforms other than YouTube.
+
+### 1.3 Changes since v0.2
+- **v0.3:** Auto captions with local speech-to-text (§4.8, FR-25..FR-30). Vertical 9:16 export and batch mode,
+  which were already built, are now recorded in the spec (§4.9, FR-31..FR-32).
 
 ---
 
@@ -77,12 +81,12 @@ A desktop app. The user pastes a YouTube URL, and the app makes a **one-minute h
 - **FR-13:** Default file name: `<sanitized-title>_highlights_<target>s.mp4`. The output goes to the folder chosen in the picker (FR-20). If none has been chosen yet, the default is the user's Videos/Downloads folder.
 
 ### 4.5 Progress & Errors
-- **FR-14:** Show stage progress: Fetching info → Downloading (n/m segments, %) → Processing → Done.
+- **FR-14:** Show stage progress: Fetching info → Downloading (n/m segments, %) → Transcribing (n/m, %, only when captions are on) → Processing → Done.
 - **FR-15:** The user can cancel at any stage. Temp files are deleted on cancel.
 - **FR-16:** Show readable messages for: invalid URL, private/age-restricted/region-locked video, live stream still in progress, no network, missing binaries, and yt-dlp extraction failure (with a hint to update yt-dlp).
 
 ### 4.6 Settings
-- **FR-17:** Settings: output folder, default target length, max resolution, crossfade on/off, padding seconds (see §5), default download mode, default export mode, keep source video on/off.
+- **FR-17:** Settings: output folder, default target length, max resolution, crossfade on/off, padding seconds (see §5), default download mode, default export mode, keep source video on/off, default shape (§4.9), captions on/off, caption size and caption position (§4.8).
 - **FR-18:** Store settings in a local JSON config file.
 
 ### 4.7 Output Folder & Individual Clips
@@ -104,6 +108,31 @@ A desktop app. The user pastes a YouTube URL, and the app makes a **one-minute h
 - **FR-22:** Individual clip names include the order and the source timestamps, so the user can find each moment in the original video.
 - **FR-23:** If the subfolder already exists, add a numeric suffix (`_2`, `_3`, …) to the new folder name. Never overwrite existing files.
 - **FR-24:** Before downloading, check that the chosen folder can be written to and has enough free space (estimate from the format size that yt-dlp reports). If either check fails, show an error.
+
+### 4.8 Auto Captions
+- **FR-25:** Transcribe speech **locally** with whisper.cpp (`whisper-cli`) and the English model `ggml-base.en.bin`. No cloud APIs; audio never leaves the machine. `scripts/fetch-binaries.mjs` downloads a pinned whisper.cpp release (currently `b5907`) and the model, and checks both against SHA-256 hashes. They live in `bin/whisper/` and `bin/models/` (gitignored) and are bundled into installers. `CLIP_WHISPER` / `CLIP_WHISPER_MODEL` override the lookup.
+- **FR-26:** Only the exported pieces are transcribed, not the whole video. For each piece: ffmpeg extracts that time range as 16 kHz mono WAV, whisper writes full JSON (per-token timestamps), and the result is parsed into a `Transcript` (§6.3). Times in a `Transcript` are always **source-video seconds**: the piece's source start is added to whisper's file-relative times.
+  - Tokens are joined into words: a token with a leading space starts a word; one without continues it (`capt`+`ions`).
+  - whisper's markers (`[_BEG_]`, `[_TT_n]`) and non-speech labels (`[Music]`, `(laughs)`, `♪`) are dropped.
+  - Zero-length words get a minimum duration (0.05s, or up to the next word).
+- **FR-27:** Caption times are remapped from source time to output time. In a combined video, piece *k* starts at `outStart(k) = d0 + … + d(k−1) − k × xf`, where `xf` is the effective crossfade (as clamped by the renderer). A word at source time *t* in piece *k* appears at `outStart(k) + (t − piece.start)`.
+  - A word cut by a segment edge is kept only if at least half of it is inside the piece.
+  - Inside a crossfade, captions switch from one piece to the next at the overlap's midpoint.
+  - Captions never run across a cut. Individual clips use the same mapping with one piece and no crossfade.
+- **FR-28:** Captions are burned in with ffmpeg's `subtitles` filter from a generated `.ass` file whose `PlayResX/PlayResY` equal the output frame, so font size and margins are in output pixels for any shape.
+  - In a combined render the filter runs **after** the join (xfade/concat), so its times are output times.
+  - The `.ass` file is written to the job's temp folder and referenced by a bare, pattern-checked name (`[A-Za-z0-9_-]+.ass`), with ffmpeg run in that folder. No path is ever placed in a filter string (NFR-6).
+  - Caption text is escaped so speech can't inject ASS commands (`{}` → `()`, `\` → `＼`).
+- **FR-29:** Caption lines ("cues") break at sentence ends, at pauses over 0.8s, after 3s, and when the line would exceed the characters that fit the frame width; they also break after a comma once the line is half full. Short cues stay up at least 0.6s unless the next cue starts sooner.
+  - Style is white bold Arial with a black outline. Size is small / medium / large = 5% / 6.5% / 8% of the frame's shorter side. Position is bottom / middle / top.
+  - In vertical output, bottom captions sit 20% up and top captions 12% down, clear of the TikTok/Shorts UI. In landscape the margin is 6%.
+- **FR-30:** Captions are **on by default**.
+  - If they are on but whisper or the model is missing, the export fails **before downloading**, with a hint to run `npm run fetch-binaries` or turn captions off.
+  - A video with no audio track, or a piece with no speech, is rendered without captions.
+
+### 4.9 Shape & Batch
+- **FR-31:** Output shape is `original` (source aspect, capped at max resolution) or `vertical` 9:16 (1080×1920, or smaller if max resolution is lower). Vertical framing is `blur` (whole frame over a blurred, cropped copy of itself) or `crop` (centre crop to fill). Vertical files end in `_vertical.mp4`. Default: vertical + blur.
+- **FR-32:** Batch mode takes many URLs (one per line, duplicates and non-video links skipped) and exports each with the automatic segment picks, one after another. A failure doesn't stop the rest; failed items can be retried.
 
 ---
 
@@ -175,6 +204,8 @@ The UI always shows which method was used ("Based on: Most Replayed" / "Chapters
 - **`renderer.ts`**: builds the ffmpeg commands: one per segment for individual clips (`-ss <start> -to <end>`), and trim + `xfade`/`acrossfade` + concat for the combined highlight.
 - **`output.ts`**: shows the folder picker, creates the per-video subfolder, resolves name conflicts, and checks permissions and free space.
 - **`jobs.ts`**: one active job at a time in v1. Tracks state, temp dir, and cancellation.
+- **`transcribe.ts`**: runs ffmpeg (audio → 16 kHz WAV) and whisper-cli for each piece, with progress and cancel (FR-25, FR-26).
+- **`captions.ts`**: pure. Parses whisper JSON, remaps source → output time, builds cues and the `.ass` file (FR-26..FR-29).
 
 ### 6.3 Data Types
 ```ts
@@ -194,6 +225,14 @@ interface ClipPlan {
 
 type DownloadMode = 'sections' | 'full';
 type ExportMode   = 'combined' | 'individual' | 'both';
+type Aspect       = 'original' | 'vertical';
+type Reframe      = 'blur' | 'crop';
+
+// Captions (§4.8). Word/segment times are source-video seconds.
+type Word = { start: number; end: number; text: string };
+type TranscriptSegment = { start: number; end: number; text: string; words: Word[] };
+type Transcript = { segments: TranscriptSegment[] };
+interface CaptionOptions { enabled: boolean; size: 'small' | 'medium' | 'large'; position: 'bottom' | 'middle' | 'top' }
 
 interface ExportOptions {
   outputDir: string;      // chosen via folder picker
@@ -211,7 +250,7 @@ interface ExportOptions {
 - **NFR-2 Platforms:** Windows 10+, macOS 12+. Linux is best-effort.
 - **NFR-3 Disk:** Temp files go in an app temp folder and are deleted after each job, including on failure or cancel.
 - **NFR-4 Updates:** YouTube changes often and breaks yt-dlp. The app should let the user update the yt-dlp binary in-app (`yt-dlp -U` or replacing the sidecar).
-- **NFR-5 Privacy:** No telemetry, no accounts. The only network traffic goes to YouTube (through yt-dlp) and update checks.
+- **NFR-5 Privacy:** No telemetry, no accounts. The only network traffic goes to YouTube (through yt-dlp) and update checks. Speech-to-text runs locally (FR-25).
 - **NFR-6 Security:** Never build shell commands by joining strings. Pass args as arrays to `spawn`. Validate the URL and video ID with a regex before passing them to yt-dlp. Sanitize output file names.
 
 ---
@@ -233,7 +272,9 @@ interface ExportOptions {
 |---|---|
 | `selector.ts` | Unit tests with synthetic heatmaps: a single peak, flat line, many tiny spikes, peak at the very start or end, video < target, adjacent peaks that should merge. |
 | URL parsing | A table of valid and invalid URLs. |
-| ffmpeg command builder | Snapshot tests of the generated arg arrays. |
+| ffmpeg command builder | Snapshot tests of the generated arg arrays, with and without captions. Only safe subtitle file names are accepted. |
+| Captions (pure) | Parsing a real whisper JSON fixture. Source → output remapping with hard cuts, crossfades and words cut at edges. Cue breaking, `.ass` formatting and escaping, layout for vertical and landscape. |
+| Captions (e2e, no network) | A spoken fixture is cut into two pieces with a crossfade, transcribed with the real whisper, and rendered vertical. Check: words carry source times, output length matches, and caption text is drawn at the cue's time. |
 | End-to-end | A small fixed list of public, long-lived test videos. Check output length is within ±1s of the planned total and the file plays. |
 | Output folder | Each export mode writes the expected files; an existing subfolder gets a suffix and nothing is overwritten; a read-only folder and a full disk show errors before download starts. |
 | Download modes | Sections and full mode produce clips with the same timing (±1 frame). |
@@ -258,5 +299,5 @@ interface ExportOptions {
 1. **Tauri vs. Electron?** Pick based on whether you want to write Rust for the core.
 2. **Crossfade or hard cuts by default?** Crossfades look smoother; hard cuts render faster.
 3. **Fallback behavior:** When there's no heatmap, auto-fallback silently, or ask the user first?
-4. **Vertical (9:16) export** for Shorts/TikTok: v2, or worth adding to v1?
+4. ~~**Vertical (9:16) export** for Shorts/TikTok: v2, or worth adding to v1?~~ Added (FR-31).
 5. **Batch mode:** Queue several URLs at once? (Out of scope for v1 as written.)

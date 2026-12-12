@@ -9,6 +9,8 @@ export interface RunOptions {
   /** Receive raw stdout bytes instead of text (for PCM). */
   onStdoutBytes?: (chunk: Buffer) => void;
   cwd?: string;
+  /** Extra environment variables, added to the current environment. */
+  env?: Record<string, string>;
   /** Max bytes of stdout to keep in the result (default 64 MB). */
   maxBuffer?: number;
 }
@@ -40,7 +42,8 @@ export function killTree(child: ChildProcess): void {
 export function run(bin: string, args: string[], opts: RunOptions = {}): Promise<RunResult> {
   return new Promise((resolve, reject) => {
     if (opts.signal?.aborted) return reject(cancelledError());
-    const child = spawn(bin, args, { cwd: opts.cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const env = opts.env ? { ...process.env, ...opts.env } : undefined;
+    const child = spawn(bin, args, { cwd: opts.cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const max = opts.maxBuffer ?? 64 * 1024 * 1024;
     const out: Buffer[] = [];
     let outLen = 0;

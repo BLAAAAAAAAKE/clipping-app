@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildClipArgs, buildCombinedArgs, combinedLength, effectiveCrossfade, frameFilter, frameSize, outputSize, parseProbe, parseProgressSeconds,
+  buildClipArgs, buildCombinedArgs, combinedLength, effectiveCrossfade, frameFilter, frameSize, outputSize, parseProbe, parseProgressSeconds, subtitlesFilter,
   type MediaInfo,
 } from '../src/core/renderer';
 import { formatSelector, parseDownloadPercent, sectionArgs, fullArgs } from '../src/core/downloader';
@@ -119,5 +119,47 @@ describe('vertical 9:16 export (TikTok / Shorts)', () => {
     ];
     expect(buildCombinedArgs(inputs, 'out.mp4', info, 0.25, { ...v, reframe: 'blur' })).toMatchSnapshot();
     expect(buildClipArgs(inputs[0], 'clip.mp4', info, { ...v, reframe: 'crop' })).toMatchSnapshot();
+  });
+});
+
+describe('burned-in captions (FR-28)', () => {
+  const v = { maxHeight: 1080, aspect: 'vertical' as const, reframe: 'blur' as const };
+  const inputs = [
+    { path: 'a.mp4', start: 0, duration: 10 },
+    { path: 'b.mp4', start: 0, duration: 12 },
+  ];
+
+  it('adds the subtitles filter after joining, so caption times match the finished video', () => {
+    const args = buildCombinedArgs(inputs, 'out.mp4', info, 0.25, { ...v, subtitles: 'captions_combined.ass' });
+    const graph = args[args.indexOf('-filter_complex') + 1];
+    expect(graph).toContain('xfade=transition=fade:duration=0.250:offset=9.750[vjoin]');
+    expect(graph.endsWith('[vjoin]subtitles=filename=captions_combined.ass[vout]')).toBe(true);
+    expect(args).toMatchSnapshot();
+  });
+
+  it('works with hard cuts and single segments too', () => {
+    const cut = buildCombinedArgs(inputs, 'o.mp4', info, 0, { ...v, subtitles: 'c.ass' });
+    expect(cut[cut.indexOf('-filter_complex') + 1]).toContain('concat=n=2:v=1:a=1[vjoin][aout];[vjoin]subtitles=filename=c.ass[vout]');
+    const one = buildCombinedArgs(inputs.slice(0, 1), 'o.mp4', info, 0, { ...v, subtitles: 'c.ass' });
+    expect(one[one.indexOf('-filter_complex') + 1]).toContain('[v0]null[vjoin];');
+  });
+
+  it('individual clips get the filter at the end of their chain', () => {
+    const args = buildClipArgs(inputs[0], 'clip.mp4', info, { ...v, reframe: 'crop', subtitles: 'captions_clip_01.ass' });
+    expect(args[args.indexOf('-filter_complex') + 1]).toBe(
+      '[0:v:0]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,format=yuv420p,subtitles=filename=captions_clip_01.ass[vout]',
+    );
+  });
+
+  it('without captions the args are unchanged', () => {
+    expect(buildCombinedArgs(inputs, 'out.mp4', info, 0.25, v)).toEqual(buildCombinedArgs(inputs, 'out.mp4', info, 0.25, { ...v, subtitles: undefined }));
+    expect(buildCombinedArgs(inputs, 'out.mp4', info, 0.25, v).join(' ')).not.toContain('subtitles');
+  });
+
+  it('only accepts a bare, safe file name (no paths or filter syntax)', () => {
+    for (const bad of ['C:\\tmp\\c.ass', '../c.ass', 'c.ass:force_style=x', "c'.ass", 'c.srt', 'a,b.ass']) {
+      expect(() => subtitlesFilter(bad)).toThrow(/Unsafe/);
+    }
+    expect(subtitlesFilter('captions_clip_01.ass')).toBe('subtitles=filename=captions_clip_01.ass');
   });
 });

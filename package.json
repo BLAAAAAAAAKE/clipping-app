@@ -58,7 +58,9 @@
         "filter": [
           "yt-dlp*",
           "ffmpeg*",
-          "ffprobe*"
+          "ffprobe*",
+          "whisper/**",
+          "models/**"
         ]
       }
     ],

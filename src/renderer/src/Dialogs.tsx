@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { RESOLUTION_CHOICES, TARGET_CHOICES } from '../../core/types';
-import type { Aspect, DownloadMode, ExportMode, Reframe, Settings } from '../../core/types';
+import type { Aspect, CaptionPosition, CaptionSize, DownloadMode, ExportMode, Reframe, Settings } from '../../core/types';
 import type { BinaryStatus } from '../../shared/api';
 
 /** One-time legal notice on first launch (§8). */
@@ -135,6 +135,23 @@ export function SettingsDialog({ settings, onSave, onClose }: SettingsProps) {
             </select>
           </div>
 
+          <label>Captions</label>
+          <div className="row wrap">
+            <label className="check">
+              <input type="checkbox" checked={s.captions} onChange={(e) => set('captions', e.target.checked)} /> On by default
+            </label>
+            <select value={s.captionSize} onChange={(e) => set('captionSize', e.target.value as CaptionSize)} aria-label="Caption size">
+              <option value="small">Small text</option>
+              <option value="medium">Medium text</option>
+              <option value="large">Large text</option>
+            </select>
+            <select value={s.captionPosition} onChange={(e) => set('captionPosition', e.target.value as CaptionPosition)} aria-label="Caption position">
+              <option value="bottom">Bottom</option>
+              <option value="middle">Middle</option>
+              <option value="top">Top</option>
+            </select>
+          </div>
+
           <label>Keep source video</label>
           <label className="check">
             <input type="checkbox" checked={s.keepSource} onChange={(e) => set('keepSource', e.target.checked)} /> Keep the full video
@@ -155,6 +172,10 @@ export function SettingsDialog({ settings, onSave, onClose }: SettingsProps) {
             ffmpeg: <code>{bins ? (bins.ffmpeg.version ?? 'not found') : '…'}</code>
           </div>
           {bins && !bins.ffprobe.path && <div className="error-text">ffprobe not found</div>}
+          <div>
+            whisper (captions): <code>{bins ? (bins.whisper ? 'ready' : 'not found') : '…'}</code>
+          </div>
+          {bins && !bins.whisper && <div className="muted small">Run <code>npm run fetch-binaries</code> to download it, or turn captions off.</div>}
         </div>
 
         <div className="modal-actions">

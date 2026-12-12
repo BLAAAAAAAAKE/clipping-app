@@ -15,9 +15,10 @@ import OutputOptions, { type OutputState } from './OutputOptions';
 
 type Phase = 'idle' | 'analyzing' | 'ready' | 'exporting' | 'done';
 
-const STAGES: Array<{ key: JobProgress['stage'][]; label: string }> = [
+const STAGES: Array<{ key: JobProgress['stage'][]; label: string; captionsOnly?: boolean }> = [
   { key: ['fetching', 'analyzing'], label: 'Fetching info' },
   { key: ['downloading'], label: 'Downloading' },
+  { key: ['transcribing'], label: 'Captions', captionsOnly: true },
   { key: ['processing'], label: 'Processing' },
   { key: ['done'], label: 'Done' },
 ];
@@ -40,7 +41,7 @@ export default function App() {
   const [result, setResult] = useState<ExportResult | null>(null);
   // Per-export choices, initialised from settings.
   const [output, setOutput] = useState<OutputState>({
-    outputDir: '', downloadMode: 'sections', exportMode: 'combined', keepSource: false, crossfadeOn: true, aspect: 'vertical', reframe: 'blur',
+    outputDir: '', downloadMode: 'sections', exportMode: 'combined', keepSource: false, crossfadeOn: true, aspect: 'vertical', reframe: 'blur', captions: true,
   });
   const patchOutput = useCallback((patch: Partial<OutputState>) => setOutput((o) => ({ ...o, ...patch })), []);
   const [mode, setMode] = useState<'single' | 'batch'>('single');
@@ -50,7 +51,7 @@ export default function App() {
     setSettings(s);
     setOutput({
       outputDir: s.outputDir, downloadMode: s.downloadMode, exportMode: s.exportMode, keepSource: s.keepSource,
-      crossfadeOn: s.crossfade, aspect: s.aspect, reframe: s.reframe,
+      crossfadeOn: s.crossfade, aspect: s.aspect, reframe: s.reframe, captions: s.captions,
     });
   }, []);
 
@@ -127,6 +128,7 @@ export default function App() {
       crossfade: output.crossfadeOn ? settings.crossfadeDuration : 0,
       aspect: output.aspect,
       reframe: output.reframe,
+      captions: { enabled: output.captions, size: settings.captionSize, position: settings.captionPosition },
       options: {
         outputDir: output.outputDir,
         downloadMode: output.downloadMode,
@@ -360,8 +362,8 @@ export default function App() {
             {phase === 'exporting' && progress ? (
               <div className="progress-card">
                 <ol className="stages">
-                  {STAGES.map((st, i) => {
-                    const cur = STAGES.findIndex((x) => x.key.includes(progress.stage));
+                  {STAGES.filter((st) => output.captions || !st.captionsOnly).map((st, i, shown) => {
+                    const cur = shown.findIndex((x) => x.key.includes(progress.stage));
                     return (
                       <li key={st.label} className={i < cur ? 'done' : i === cur ? 'active' : ''}>
                         {st.label}

@@ -2,7 +2,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell } from 'electron';
 import { existsSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { binaryVersion, findBinary, requireBinaries, updateYtDlp } from '../core/binaries';
+import { binaryVersion, findBinary, findWhisper, requireBinaries, updateYtDlp } from '../core/binaries';
 import { AppError, toAppError } from '../core/errors';
 import { JobManager } from '../core/jobs';
 import { analyze, exportClip } from '../core/pipeline';
@@ -112,6 +112,10 @@ function registerIpc(): void {
       ytdlp: { path: ytdlp, version: await ver(ytdlp, 'ytdlp') },
       ffmpeg: { path: ffmpeg, version: await ver(ffmpeg, 'ffmpeg') },
       ffprobe: { path: ffprobe },
+      whisper: (() => {
+        const w = findWhisper(dirs);
+        return w ? { path: w.cli, model: w.model } : null;
+      })(),
     };
   });
 

@@ -2,7 +2,8 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute } from 'node:path';
 import { defaultOutputDir } from './output';
-import type { Aspect, DownloadMode, ExportMode, Reframe, Settings } from './types';
+import { CAPTION_POSITIONS, CAPTION_SIZES } from './captions';
+import type { Aspect, CaptionPosition, CaptionSize, DownloadMode, ExportMode, Reframe, Settings } from './types';
 export { TARGET_CHOICES, RESOLUTION_CHOICES } from './types';
 
 export function defaultSettings(): Settings {
@@ -19,6 +20,9 @@ export function defaultSettings(): Settings {
     keepSource: false,
     aspect: 'vertical',
     reframe: 'blur',
+    captions: true,
+    captionSize: 'medium',
+    captionPosition: 'bottom',
     acceptedNotice: false,
   };
 }
@@ -43,6 +47,9 @@ export function normalizeSettings(input: unknown, base: Settings = defaultSettin
     keepSource: typeof s.keepSource === 'boolean' ? s.keepSource : base.keepSource,
     aspect: oneOf<Aspect>(s.aspect, ['original', 'vertical'], base.aspect),
     reframe: oneOf<Reframe>(s.reframe, ['blur', 'crop'], base.reframe),
+    captions: typeof s.captions === 'boolean' ? s.captions : base.captions,
+    captionSize: oneOf<CaptionSize>(s.captionSize, CAPTION_SIZES, base.captionSize),
+    captionPosition: oneOf<CaptionPosition>(s.captionPosition, CAPTION_POSITIONS, base.captionPosition),
     acceptedNotice: typeof s.acceptedNotice === 'boolean' ? s.acceptedNotice : base.acceptedNotice,
   };
 }

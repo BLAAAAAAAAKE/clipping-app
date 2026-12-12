@@ -50,6 +50,36 @@ export interface SelectorOptions {
   mergeGap?: number;
 }
 
+// --- Captions (FR-25..FR-30) ---
+
+/** One spoken word. Times are seconds in *source-video* time unless a function says otherwise. */
+export interface Word {
+  start: number;
+  end: number;
+  text: string;
+}
+
+/** A stretch of speech as whisper groups it (usually a sentence or clause). */
+export interface TranscriptSegment {
+  start: number;
+  end: number;
+  text: string;
+  words: Word[];
+}
+
+export interface Transcript {
+  segments: TranscriptSegment[];
+}
+
+export type CaptionSize = 'small' | 'medium' | 'large';
+export type CaptionPosition = 'bottom' | 'middle' | 'top';
+
+export interface CaptionOptions {
+  enabled: boolean;
+  size: CaptionSize;
+  position: CaptionPosition;
+}
+
 export const SOURCE_LABELS: Record<Source, string> = {
   heatmap: 'Most Replayed',
   chapters: 'Chapters',
@@ -89,10 +119,14 @@ export interface Settings {
   /** Output shape: 'vertical' = 9:16 for TikTok / Shorts. */
   aspect: Aspect;
   reframe: Reframe;
+  /** Burn auto-generated captions into exports (whisper.cpp, runs locally). */
+  captions: boolean;
+  captionSize: CaptionSize;
+  captionPosition: CaptionPosition;
   acceptedNotice: boolean;
 }
 
-export type JobStage = 'fetching' | 'analyzing' | 'downloading' | 'processing' | 'done' | 'cancelled' | 'error';
+export type JobStage = 'fetching' | 'analyzing' | 'downloading' | 'transcribing' | 'processing' | 'done' | 'cancelled' | 'error';
 
 export interface JobProgress {
   stage: JobStage;
@@ -113,6 +147,7 @@ export interface ExportRequest {
   maxResolution: number;
   aspect?: Aspect; // default 'original'
   reframe?: Reframe; // default 'blur'
+  captions?: CaptionOptions; // default: off
 }
 
 export interface ExportResult {

@@ -65,6 +65,14 @@ describe('settings (FR-17, FR-18)', () => {
     expect(s.keepSource).toBe(true);
   });
 
+  it('caption settings default to on and are validated', () => {
+    const d = normalizeSettings({});
+    expect(d).toMatchObject({ captions: true, captionSize: 'medium', captionPosition: 'bottom' });
+    const s = normalizeSettings({ captions: 'no', captionSize: 'giant', captionPosition: 'top' });
+    expect(s).toMatchObject({ captions: true, captionSize: 'medium', captionPosition: 'top' });
+    expect(normalizeSettings({ captions: false }).captions).toBe(false);
+  });
+
   it('persists to a JSON file', () => {
     const dir = mkdtempSync(join(tmpdir(), 'clip-settings-'));
     try {

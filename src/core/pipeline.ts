@@ -1,8 +1,9 @@
 // The end-to-end flow shared by the desktop app and the CLI: analyze → export.
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { computeRms } from './audio';
-import type { Binaries } from './binaries';
+import { missingWhisperError, type Binaries } from './binaries';
+import { buildCaptionFile, normalizeCaptionOptions, type Piece } from './captions';
 import { downloadAudio, downloadFull, downloadSections, type DlContext } from './downloader';
 import { AppError, cancelledError, toAppError } from './errors';
 import { audioBuckets } from './fallback';
@@ -11,9 +12,10 @@ import { fetchInfo } from './metadata';
 import { clipFileName, fullVideoFileName, highlightFileName } from './names';
 import { createVideoFolder, estimateSpace, moveNoOverwrite, preflight, removeDir } from './output';
 import { run } from './proc';
-import { buildClipArgs, buildCombinedArgs, combinedLength, parseProbe, parseProgressSeconds, probeArgs, type InputClip, type MediaInfo } from './renderer';
+import { buildClipArgs, buildCombinedArgs, combinedLength, frameSize, parseProbe, parseProgressSeconds, probeArgs, type InputClip, type MediaInfo } from './renderer';
 import { mergeSegments } from './selector';
-import type { AnalysisResult, ExportRequest, ExportResult, JobProgress, Segment } from './types';
+import { transcribeAll } from './transcribe';
+import type { AnalysisResult, ExportRequest, ExportResult, JobProgress, Segment, Transcript } from './types';
 import { parseYouTubeUrl } from './urls';
 
 export type ProgressFn = (p: JobProgress) => void;
@@ -88,9 +90,10 @@ async function probe(ffprobe: string, file: string, signal: AbortSignal): Promis
   return parseProbe(r.stdout);
 }
 
-async function ffmpeg(bin: string, args: string[], expectSec: number, signal: AbortSignal, onPct: (p: number) => void): Promise<void> {
+async function ffmpeg(bin: string, args: string[], expectSec: number, signal: AbortSignal, onPct: (p: number) => void, cwd?: string): Promise<void> {
   const r = await run(bin, args, {
     signal,
+    cwd,
     onStdout: (s) => {
       const sec = parseProgressSeconds(s);
       if (sec !== null && expectSec > 0) onPct(Math.min(100, (sec / expectSec) * 100));
@@ -111,10 +114,13 @@ export async function exportClip(bins: Binaries, req: ExportRequest, job: Job, p
   if (segments.length === 0) throw new AppError('PROCESSING_FAILED', 'No segments selected.', 'Add at least one segment on the graph.');
   const downloadMode = opt.downloadMode;
   const keepSource = downloadMode === 'full' && opt.keepSource;
+  const captions = normalizeCaptionOptions(req.captions);
   const signal = job.signal;
   const check = () => {
     if (signal.aborted) throw cancelledError();
   };
+  // Fail before downloading anything if captions are on but whisper isn't installed.
+  if (captions.enabled && !bins.whisper) throw missingWhisperError();
 
   // FR-24: preflight before downloading anything.
   progress({ stage: 'fetching', message: 'Checking output folder…' });
@@ -152,6 +158,31 @@ export async function exportClip(bins: Binaries, req: ExportRequest, job: Job, p
   }
   const vertical = req.aspect === 'vertical';
   const enc = { maxHeight: req.maxResolution, aspect: req.aspect ?? 'original', reframe: req.reframe ?? 'blur' };
+
+  // Captions, step 1: transcribe each downloaded piece. Times come back in source-video time
+  // (srcStart is added), so the same transcript serves the combined video and every clip.
+  let transcript: Transcript | null = null;
+  if (captions.enabled && bins.whisper && info.hasAudio) {
+    transcript = await transcribeAll(
+      { ffmpeg: bins.ffmpeg, whisper: bins.whisper, workDir: job.tmpDir, signal },
+      inputs.map((clip, i) => ({ clip, srcStart: segments[i].start })),
+      (done, total, pct) =>
+        progress({ stage: 'transcribing', message: `Transcribing speech (${Math.min(done + 1, total)}/${total})`, current: done, total, percent: pct }),
+    );
+    check();
+  }
+  // Captions, step 2: for one output file, remap the transcript to that file's timeline and write
+  // an .ass file into the temp folder. Returns the bare file name (ffmpeg runs in that folder).
+  const frame = frameSize(info, enc);
+  const writeCaptions = async (name: string, pieces: Piece[], crossfade: number): Promise<string | undefined> => {
+    if (!transcript) return undefined;
+    const ass = buildCaptionFile(transcript, pieces, crossfade, frame, captions);
+    if (!ass) return undefined; // nothing was said in this part
+    await writeFile(join(job.tmpDir, name), ass, 'utf8');
+    return name;
+  };
+  const pieceOf = (i: number): Piece => ({ srcStart: segments[i].start, duration: inputs[i].duration });
+
   const folder = await createVideoFolder(opt.outputDir, a.title, a.videoId);
   const files: string[] = [];
   try {
@@ -169,7 +200,8 @@ export async function exportClip(bins: Binaries, req: ExportRequest, job: Job, p
     if (wantCombined) {
       step++;
       const out = join(folder, highlightFileName(a.title, req.target, vertical));
-      await ffmpeg(bins.ffmpeg, buildCombinedArgs(inputs, out, info, req.crossfade, enc), combinedSec, signal, report('Rendering highlight', combinedSec));
+      const subtitles = await writeCaptions('captions_combined.ass', inputs.map((_, i) => pieceOf(i)), req.crossfade);
+      await ffmpeg(bins.ffmpeg, buildCombinedArgs(inputs, out, info, req.crossfade, { ...enc, subtitles }), combinedSec, signal, report('Rendering highlight', combinedSec), job.tmpDir);
       files.push(out);
       doneSec += combinedSec;
     }
@@ -178,7 +210,8 @@ export async function exportClip(bins: Binaries, req: ExportRequest, job: Job, p
         step++;
         check();
         const out = join(folder, clipFileName(i, segments[i], vertical));
-        await ffmpeg(bins.ffmpeg, buildClipArgs(inputs[i], out, info, enc), inputs[i].duration, signal, report(`Rendering clip ${i + 1}/${inputs.length}`, inputs[i].duration));
+        const subtitles = await writeCaptions(`captions_clip_${String(i + 1).padStart(2, '0')}.ass`, [pieceOf(i)], 0);
+        await ffmpeg(bins.ffmpeg, buildClipArgs(inputs[i], out, info, { ...enc, subtitles }), inputs[i].duration, signal, report(`Rendering clip ${i + 1}/${inputs.length}`, inputs[i].duration), job.tmpDir);
         files.push(out);
         doneSec += inputs[i].duration;
       }

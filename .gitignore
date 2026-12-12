@@ -5,4 +5,9 @@ target/
 *.mp4
 *.webm
 .env
+.env.*
 out/
+# Downloaded sidecars and speech models (npm run fetch-binaries). Never commit them.
+bin/*
+!bin/.gitkeep
+*.bin

@@ -56,6 +56,23 @@ describe.skipIf(!E2E)('end-to-end', { timeout: 600_000 }, () => {
     expect(readdirSync(dir)).toHaveLength(1); // one per-video subfolder
   });
 
+  it('captions on: vertical highlight + clips render with the planned length', async () => {
+    const plan = computePlan(analysis, 30);
+    const dir = join(out, 'captions');
+    const stages = new Set<string>();
+    const res = await jobs.run('e', (job) =>
+      exportClip(bins(), {
+        analysis, segments: plan.segments, target: 30, maxResolution: 720, crossfade: 0.25, aspect: 'vertical', reframe: 'blur',
+        captions: { enabled: true, size: 'medium', position: 'bottom' },
+        options: { outputDir: dir, downloadMode: 'sections', exportMode: 'both', keepSource: false },
+      }, job, (p) => stages.add(p.stage)),
+    );
+    expect(stages.has('transcribing')).toBe(true);
+    expect(res.files).toHaveLength(1 + plan.segments.length);
+    const expected = combinedLength(plan.segments.map((s) => s.end - s.start), 0.25);
+    expect(Math.abs((await duration(res.files[0])) - expected)).toBeLessThanOrEqual(1);
+  });
+
   it('reports a deleted video clearly', async () => {
     await expect(jobs.run('a', (job) => analyze(bins(), 'https://youtu.be/aaaaaaaaaaa', job, { maxResolution: 720 }, noop))).rejects.toMatchObject({ code: 'UNAVAILABLE' });
   });

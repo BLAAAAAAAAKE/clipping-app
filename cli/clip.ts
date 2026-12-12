@@ -9,7 +9,10 @@ import { JobManager } from '../src/core/jobs';
 import { formatTime } from '../src/core/names';
 import { analyze, exportClip } from '../src/core/pipeline';
 import { SettingsStore } from '../src/core/settings';
-import { SOURCE_LABELS, type Aspect, type DownloadMode, type ExportMode, type Reframe } from '../src/core/types';
+import { CAPTION_POSITIONS, CAPTION_SIZES } from '../src/core/captions';
+import {
+  SOURCE_LABELS, type Aspect, type CaptionOptions, type CaptionPosition, type CaptionSize, type DownloadMode, type ExportMode, type Reframe,
+} from '../src/core/types';
 import { parseBatchInput } from '../src/core/urls';
 
 const HELP = `Usage: node clip.js <youtube-url> [more urls…] [options]
@@ -28,6 +31,10 @@ Options:
       --vertical              9:16 output for TikTok / Shorts (default from settings)
       --landscape             Keep the original shape
       --reframe <blur|crop>   Vertical framing: blurred background or centre crop
+      --captions              Burn in auto captions (default from settings: on)
+      --no-captions           No captions
+      --caption-size <small|medium|large>
+      --caption-pos <bottom|middle|top>
   -b, --batch <file>          Read URLs from a text file (one per line)
       --plan                  Only print the selected segments; don't download
       --ignore-heatmap        Skip replay data (test the fallback chain)
@@ -53,6 +60,10 @@ function parseArgs(argv: string[]) {
       case '--vertical': o.aspect = 'vertical'; break;
       case '--landscape': o.aspect = 'original'; break;
       case '--reframe': o.reframe = val(); break;
+      case '--captions': o.captions = true; break;
+      case '--no-captions': o.captions = false; break;
+      case '--caption-size': o.captionSize = val(); break;
+      case '--caption-pos': o.captionPos = val(); break;
       case '-b': case '--batch': o.batch = val(); break;
       case '--keep-source': o.keepSource = true; break;
       case '--no-crossfade': o.noCrossfade = true; break;
@@ -90,6 +101,13 @@ async function main() {
   if (!['sections', 'full'].includes(downloadMode)) throw new Error('--download must be sections or full');
   if (!['combined', 'individual', 'both'].includes(exportMode)) throw new Error('--export must be combined, individual or both');
   if (!['blur', 'crop'].includes(reframe)) throw new Error('--reframe must be blur or crop');
+  const captions: CaptionOptions = {
+    enabled: typeof o.captions === 'boolean' ? o.captions : settings.captions,
+    size: (o.captionSize as CaptionSize) ?? settings.captionSize,
+    position: (o.captionPos as CaptionPosition) ?? settings.captionPosition,
+  };
+  if (!CAPTION_SIZES.includes(captions.size)) throw new Error('--caption-size must be small, medium or large');
+  if (!CAPTION_POSITIONS.includes(captions.position)) throw new Error('--caption-pos must be bottom, middle or top');
   if (!(target > 0)) throw new Error('--target must be a positive number');
 
   const here = typeof __dirname !== 'undefined' ? __dirname : process.cwd();
@@ -142,6 +160,7 @@ async function main() {
             crossfade: o.noCrossfade || !settings.crossfade ? 0 : settings.crossfadeDuration,
             aspect,
             reframe,
+            captions,
             options: { outputDir: resolve(String(o.out ?? settings.outputDir)), downloadMode, exportMode, keepSource: !!o.keepSource || settings.keepSource },
           },
           job,

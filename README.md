@@ -1,7 +1,8 @@
 # Clipping App
 
 Paste a YouTube URL and get a **~60-second highlight video** made from the parts viewers replay most
-(YouTube's "Most replayed" graph). The output is **vertical 9:16 by default**, ready for TikTok and YouTube Shorts.
+(YouTube's "Most replayed" graph). The output is **vertical 9:16 by default**, ready for TikTok and YouTube Shorts,
+with **auto captions** transcribed on your own computer.
 **Batch mode** handles a whole list of URLs in one go. Runs entirely on your machine. See [SPEC.md](SPEC.md) for
 the original spec. Vertical export and batch mode were added on top of it.
 
@@ -14,7 +15,7 @@ Requirements: Node.js 20+ (tested on 26).
 
 ```bash
 npm install
-npm run fetch-binaries   # downloads yt-dlp, ffmpeg, ffprobe into ./bin
+npm run fetch-binaries   # downloads yt-dlp, ffmpeg, ffprobe, whisper.cpp + speech model (~150 MB) into ./bin
 npm run dev              # desktop app with hot reload
 ```
 
@@ -40,6 +41,8 @@ node clip.js <url> --landscape                               # keep the original
 node clip.js <url> --reframe crop                            # vertical, cropped to fill
 node clip.js <url1> <url2> <url3>                            # batch: several URLs
 node clip.js --batch urls.txt                                # batch: one URL per line in a file
+node clip.js <url> --no-captions                             # skip auto captions
+node clip.js <url> --caption-size large --caption-pos middle
 ```
 
 ## Using the app
@@ -79,6 +82,16 @@ video and the rest of the queue. To fine-tune one video by hand, use Single mode
 
 Vertical files end in `_vertical.mp4`.
 
+### Captions
+
+Captions are **on by default**. During export the app transcribes the speech in each selected segment with
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) (the English `base.en` model) **on your computer**. No audio
+is uploaded anywhere. It then burns the captions into the video. Untick **Captions** under Output to skip it, or
+change the default, text size (small / medium / large) and position (bottom / middle / top) in Settings. In
+vertical video, the captions stay clear of the areas that TikTok and Shorts cover with their own buttons.
+
+Transcribing adds a few seconds per segment. Timings are approximate, usually within about 0.2s.
+
 Output layout:
 
 ```
@@ -97,15 +110,16 @@ stored in `%APPDATA%\Clipping App\settings.json` (CLI: `~/.clipping-app/settings
 | Command | What it does |
 |---|---|
 | `npm test` | Unit tests: selector, fallbacks, URL table, ffmpeg arg snapshots, output folder, jobs, errors |
-| `npm run test:e2e` | Real downloads of a public video: both download modes, length ±1s, cancel, deleted video |
+| `npm run test:e2e` | Real downloads of a public video: both download modes, length ±1s, captions, cancel, deleted video. Plus a no-network captions test with the real whisper. |
 | `npm run typecheck` | TypeScript check |
 | `npm run build` | Builds the Electron bundles into `out/` and the CLI into `clip.js` |
 
 Layout:
 
 - `src/core/`: UI-agnostic core shared by the app and the CLI.
-  - Pure modules: `selector.ts` (§5 algorithm), `fallback.ts`, `urls.ts`, `names.ts`, and `renderer.ts` (ffmpeg args).
-  - Modules that do I/O: `metadata.ts`, `downloader.ts`, `audio.ts`, `output.ts`, `jobs.ts`, `settings.ts`, and `pipeline.ts`, which runs the whole flow.
+  - Pure modules: `selector.ts` (§5 algorithm), `fallback.ts`, `urls.ts`, `names.ts`, `renderer.ts` (ffmpeg args), and
+    `captions.ts` (whisper JSON → timed caption lines → `.ass` file).
+  - Modules that do I/O: `metadata.ts`, `downloader.ts`, `audio.ts`, `transcribe.ts` (runs whisper.cpp), `output.ts`, `jobs.ts`, `settings.ts`, and `pipeline.ts`, which runs the whole flow.
 - `src/main/`: Electron main process (IPC, native folder picker). `src/preload/` is the context-isolated bridge.
 - `src/renderer/`: React UI.
   - `HeatmapEditor.tsx`: the SVG graph with draggable segments.
@@ -116,4 +130,6 @@ Layout:
 
 Sidecars are searched in this order: `%APPDATA%\Clipping App\bin` (where in-app updates go), the packaged
 `resources/bin`, then `./bin`, then `PATH`. You can override them with `CLIP_YTDLP`, `CLIP_FFMPEG` and
-`CLIP_FFPROBE`.
+`CLIP_FFPROBE`. whisper.cpp is looked up as `bin/whisper/whisper-cli` with its model in `bin/models/ggml-base.en.bin`.
+`CLIP_WHISPER` and `CLIP_WHISPER_MODEL` override them. On macOS, install it with `brew install whisper-cpp` and set
+`CLIP_WHISPER`, because whisper.cpp has no prebuilt macOS CLI.

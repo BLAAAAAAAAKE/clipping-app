@@ -7,6 +7,8 @@ export interface BinaryStatus {
   ytdlp: { path: string | null; version: string | null };
   ffmpeg: { path: string | null; version: string | null };
   ffprobe: { path: string | null };
+  /** whisper.cpp for captions: null if the program or its model is missing. */
+  whisper: { path: string; model: string } | null;
 }
 
 export interface ClipApi {

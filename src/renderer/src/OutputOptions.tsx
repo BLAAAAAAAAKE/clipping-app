@@ -9,6 +9,8 @@ export interface OutputState {
   crossfadeOn: boolean;
   aspect: Aspect;
   reframe: Reframe;
+  /** Burn auto-generated captions into the video. */
+  captions: boolean;
 }
 
 interface Props {
@@ -79,6 +81,10 @@ export default function OutputOptions({ value: v, onChange, crossfadeDuration, b
 
       <label>Options</label>
       <div className="row wrap">
+        <label className="check" title="Transcribes the speech on this computer (whisper.cpp) and burns captions into the video">
+          <input type="checkbox" checked={v.captions} disabled={busy} onChange={(e) => onChange({ captions: e.target.checked })} />
+          Captions
+        </label>
         <label className="check">
           <input type="checkbox" checked={v.crossfadeOn} disabled={busy || v.exportMode === 'individual'} onChange={(e) => onChange({ crossfadeOn: e.target.checked })} />
           Crossfade ({crossfadeDuration}s)

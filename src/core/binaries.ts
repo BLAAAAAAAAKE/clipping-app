@@ -4,13 +4,50 @@ import { delimiter, join } from 'node:path';
 import { AppError } from './errors';
 import { run } from './proc';
 
+/** whisper.cpp's command-line program plus the speech model file it loads. */
+export interface WhisperPaths {
+  cli: string;
+  model: string;
+}
+
 export interface Binaries {
   ytdlp: string;
   ffmpeg: string;
   ffprobe: string;
+  /** Optional: only needed when captions are on, so a missing whisper is not an error here. */
+  whisper?: WhisperPaths;
 }
 
-type Name = keyof Binaries;
+export const WHISPER_MODEL_FILE = 'ggml-base.en.bin';
+
+/**
+ * Find whisper-cli and its model. Layout (from scripts/fetch-binaries.mjs):
+ *   <bin dir>/whisper/whisper-cli(.exe)   (+ its .dll/.so files next to it)
+ *   <bin dir>/models/ggml-base.en.bin
+ * CLIP_WHISPER and CLIP_WHISPER_MODEL override the search. Returns null if either is missing.
+ */
+export function findWhisper(searchDirs: string[]): WhisperPaths | null {
+  const firstExisting = (paths: string[]) => paths.find((p) => existsSync(p)) ?? null;
+  const envCli = process.env.CLIP_WHISPER;
+  const envModel = process.env.CLIP_WHISPER_MODEL;
+  const pathDirs = (process.env.PATH ?? '').split(delimiter).filter(Boolean);
+  const cli = firstExisting([
+    ...(envCli ? [envCli] : []),
+    ...searchDirs.map((d) => join(d, 'whisper', exe('whisper-cli'))),
+    ...pathDirs.map((d) => join(d, exe('whisper-cli'))),
+  ]);
+  const model = firstExisting([...(envModel ? [envModel] : []), ...searchDirs.map((d) => join(d, 'models', WHISPER_MODEL_FILE))]);
+  return cli && model ? { cli, model } : null;
+}
+
+export const missingWhisperError = () =>
+  new AppError(
+    'MISSING_BINARY',
+    'Captions need whisper.cpp, which was not found.',
+    'Run "npm run fetch-binaries" to download it, or turn captions off.',
+  );
+
+type Name = 'ytdlp' | 'ffmpeg' | 'ffprobe';
 const FILE: Record<Name, string> = { ytdlp: 'yt-dlp', ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' };
 const ENV: Record<Name, string> = { ytdlp: 'CLIP_YTDLP', ffmpeg: 'CLIP_FFMPEG', ffprobe: 'CLIP_FFPROBE' };
 const exe = (n: string) => (process.platform === 'win32' ? `${n}.exe` : n);
@@ -43,7 +80,8 @@ export function requireBinaries(searchDirs: string[]): Binaries {
     const names = missing.map((m) => FILE[m]).join(', ');
     throw new AppError('MISSING_BINARY', `Required program not found: ${names}.`, `Put ${names} in the app's bin folder or on your PATH (searched: ${searchDirs.join(', ')}).`);
   }
-  return bins as Binaries;
+  const whisper = findWhisper(searchDirs);
+  return { ...(bins as Binaries), ...(whisper ? { whisper } : {}) };
 }
 
 export async function binaryVersion(bin: string, kind: Name): Promise<string> {

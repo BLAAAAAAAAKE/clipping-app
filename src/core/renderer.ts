@@ -28,6 +28,22 @@ export interface EncodeOptions {
   aspect?: Aspect;
   /** How landscape video fills a vertical frame: blurred background (whole frame visible) or centre crop. */
   reframe?: Reframe;
+  /**
+   * Burn in captions from this .ass file (FR-28). It must be a bare file name, and ffmpeg must be
+   * run with its working directory (cwd) set to the folder holding the file. See subtitlesFilter().
+   */
+  subtitles?: string;
+}
+
+/**
+ * The `subtitles` filter step. Inside a filter graph, ':' '\' ',' and quotes all have special
+ * meaning, so a full Windows path like C:\Users\...\captions.ass would need fragile escaping —
+ * exactly the kind of string-building NFR-6 warns against. Instead we only ever pass a short,
+ * fixed-pattern file name and run ffmpeg in the folder that holds it. Anything else is rejected.
+ */
+export function subtitlesFilter(file: string): string {
+  if (!/^[A-Za-z0-9_-]+\.ass$/.test(file)) throw new Error(`Unsafe subtitles file name: ${file}`);
+  return `subtitles=filename=${file}`;
 }
 
 const t = (n: number) => (Math.round(n * 1000) / 1000).toFixed(3);
@@ -116,7 +132,7 @@ export function buildClipArgs(input: InputClip, output: string, info: MediaInfo,
   return [
     ...COMMON,
     '-ss', t(input.start), '-t', t(input.duration), '-i', input.path,
-    '-filter_complex', frameFilter(info, o, '0:v:0', 'vout', ',format=yuv420p'),
+    '-filter_complex', frameFilter(info, o, '0:v:0', 'vout', `,format=yuv420p${o.subtitles ? ',' + subtitlesFilter(o.subtitles) : ''}`),
     '-map', '[vout]', '-map', '0:a:0?',
     ...encodeArgs(o),
     output,
@@ -150,8 +166,11 @@ export function buildCombinedArgs(inputs: InputClip[], output: string, info: Med
 
   const n = inputs.length;
   const xf = effectiveCrossfade(inputs.map((c) => c.duration), crossfade);
+  // With captions, the joined video goes to [vjoin] first, then through the subtitles filter to
+  // [vout]. Captions are added last so their times match the finished (joined) video.
+  const vEnd = o.subtitles ? 'vjoin' : 'vout';
   if (n === 1) {
-    f.push(`[v0]null[vout]`);
+    f.push(`[v0]null[${vEnd}]`);
     if (info.hasAudio) f.push(`[a0]anull[aout]`);
   } else if (xf > 0) {
     let acc = inputs[0].duration;
@@ -159,7 +178,7 @@ export function buildCombinedArgs(inputs: InputClip[], output: string, info: Med
     let aPrev = 'a0';
     for (let k = 1; k < n; k++) {
       const last = k === n - 1;
-      const vOut = last ? 'vout' : `vx${k}`;
+      const vOut = last ? vEnd : `vx${k}`;
       const aOut = last ? 'aout' : `ax${k}`;
       f.push(`[${vPrev}][v${k}]xfade=transition=fade:duration=${t(xf)}:offset=${t(acc - xf)}[${vOut}]`);
       if (info.hasAudio) f.push(`[${aPrev}][a${k}]acrossfade=d=${t(xf)}:c1=tri:c2=tri[${aOut}]`);
@@ -169,8 +188,9 @@ export function buildCombinedArgs(inputs: InputClip[], output: string, info: Med
     }
   } else {
     const pads = inputs.map((_, i) => (info.hasAudio ? `[v${i}][a${i}]` : `[v${i}]`)).join('');
-    f.push(`${pads}concat=n=${n}:v=1:a=${info.hasAudio ? 1 : 0}${info.hasAudio ? '[vout][aout]' : '[vout]'}`);
+    f.push(`${pads}concat=n=${n}:v=1:a=${info.hasAudio ? 1 : 0}${info.hasAudio ? `[${vEnd}][aout]` : `[${vEnd}]`}`);
   }
+  if (o.subtitles) f.push(`[${vEnd}]${subtitlesFilter(o.subtitles)}[vout]`);
 
   args.push('-filter_complex', f.join(';'), '-map', '[vout]');
   if (info.hasAudio) args.push('-map', '[aout]');

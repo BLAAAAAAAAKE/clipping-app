@@ -2,8 +2,8 @@
 
 // cli/clip.ts
 var import_node_fs6 = require("node:fs");
-var import_node_os3 = require("node:os");
-var import_node_path7 = require("node:path");
+var import_node_os4 = require("node:os");
+var import_node_path8 = require("node:path");
 
 // src/core/binaries.ts
 var import_node_fs = require("node:fs");
@@ -75,7 +75,8 @@ function killTree(child) {
 function run(bin, args, opts = {}) {
   return new Promise((resolve2, reject) => {
     if (opts.signal?.aborted) return reject(cancelledError());
-    const child = (0, import_node_child_process.spawn)(bin, args, { cwd: opts.cwd, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    const env = opts.env ? { ...process.env, ...opts.env } : void 0;
+    const child = (0, import_node_child_process.spawn)(bin, args, { cwd: opts.cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     const max = opts.maxBuffer ?? 64 * 1024 * 1024;
     const out = [];
     let outLen = 0;
@@ -110,6 +111,25 @@ function run(bin, args, opts = {}) {
 }
 
 // src/core/binaries.ts
+var WHISPER_MODEL_FILE = "ggml-base.en.bin";
+function findWhisper(searchDirs) {
+  const firstExisting = (paths) => paths.find((p) => (0, import_node_fs.existsSync)(p)) ?? null;
+  const envCli = process.env.CLIP_WHISPER;
+  const envModel = process.env.CLIP_WHISPER_MODEL;
+  const pathDirs = (process.env.PATH ?? "").split(import_node_path.delimiter).filter(Boolean);
+  const cli = firstExisting([
+    ...envCli ? [envCli] : [],
+    ...searchDirs.map((d) => (0, import_node_path.join)(d, "whisper", exe("whisper-cli"))),
+    ...pathDirs.map((d) => (0, import_node_path.join)(d, exe("whisper-cli")))
+  ]);
+  const model = firstExisting([...envModel ? [envModel] : [], ...searchDirs.map((d) => (0, import_node_path.join)(d, "models", WHISPER_MODEL_FILE))]);
+  return cli && model ? { cli, model } : null;
+}
+var missingWhisperError = () => new AppError(
+  "MISSING_BINARY",
+  "Captions need whisper.cpp, which was not found.",
+  'Run "npm run fetch-binaries" to download it, or turn captions off.'
+);
 var FILE = { ytdlp: "yt-dlp", ffmpeg: "ffmpeg", ffprobe: "ffprobe" };
 var ENV = { ytdlp: "CLIP_YTDLP", ffmpeg: "CLIP_FFMPEG", ffprobe: "CLIP_FFPROBE" };
 var exe = (n) => process.platform === "win32" ? `${n}.exe` : n;
@@ -139,7 +159,8 @@ function requireBinaries(searchDirs) {
     const names = missing.map((m) => FILE[m]).join(", ");
     throw new AppError("MISSING_BINARY", `Required program not found: ${names}.`, `Put ${names} in the app's bin folder or on your PATH (searched: ${searchDirs.join(", ")}).`);
   }
-  return bins;
+  const whisper = findWhisper(searchDirs);
+  return { ...bins, ...whisper ? { whisper } : {} };
 }
 
 // src/core/selector.ts
@@ -395,18 +416,18 @@ function sanitizeFileName(name, maxLength = 80) {
   return s;
 }
 function fileTimestamp(seconds) {
-  const t2 = Math.max(0, Math.floor(seconds));
-  const h = Math.floor(t2 / 3600);
-  const m = Math.floor(t2 % 3600 / 60);
-  const s = t2 % 60;
+  const t3 = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(t3 / 3600);
+  const m = Math.floor(t3 % 3600 / 60);
+  const s = t3 % 60;
   return [h, m, s].map((n) => String(n).padStart(2, "0")).join("-");
 }
 function formatTime(seconds, decimals = 0) {
   const neg = seconds < 0;
-  const t2 = Math.abs(seconds);
-  const h = Math.floor(t2 / 3600);
-  const m = Math.floor(t2 % 3600 / 60);
-  const sRaw = t2 % 60;
+  const t3 = Math.abs(seconds);
+  const h = Math.floor(t3 / 3600);
+  const m = Math.floor(t3 % 3600 / 60);
+  const sRaw = t3 % 60;
   const s = decimals > 0 ? sRaw.toFixed(decimals).padStart(3 + decimals, "0") : String(Math.floor(sRaw)).padStart(2, "0");
   const body = h > 0 ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
   return neg ? `-${body}` : body;
@@ -557,10 +578,14 @@ var JobManager = class {
 };
 
 // src/core/pipeline.ts
-var import_promises3 = require("node:fs/promises");
-var import_node_path5 = require("node:path");
+var import_promises4 = require("node:fs/promises");
+var import_node_path6 = require("node:path");
 
 // src/core/renderer.ts
+function subtitlesFilter(file) {
+  if (!/^[A-Za-z0-9_-]+\.ass$/.test(file)) throw new Error(`Unsafe subtitles file name: ${file}`);
+  return `subtitles=filename=${file}`;
+}
 var t = (n) => (Math.round(n * 1e3) / 1e3).toFixed(3);
 function probeArgs(path) {
   return ["-v", "error", "-print_format", "json", "-show_streams", "-show_format", path];
@@ -641,7 +666,7 @@ function buildClipArgs(input, output, info, o) {
     "-i",
     input.path,
     "-filter_complex",
-    frameFilter(info, o, "0:v:0", "vout", ",format=yuv420p"),
+    frameFilter(info, o, "0:v:0", "vout", `,format=yuv420p${o.subtitles ? "," + subtitlesFilter(o.subtitles) : ""}`),
     "-map",
     "[vout]",
     "-map",
@@ -671,8 +696,9 @@ function buildCombinedArgs(inputs, output, info, crossfade, o) {
   });
   const n = inputs.length;
   const xf = effectiveCrossfade(inputs.map((c) => c.duration), crossfade);
+  const vEnd = o.subtitles ? "vjoin" : "vout";
   if (n === 1) {
-    f.push(`[v0]null[vout]`);
+    f.push(`[v0]null[${vEnd}]`);
     if (info.hasAudio) f.push(`[a0]anull[aout]`);
   } else if (xf > 0) {
     let acc = inputs[0].duration;
@@ -680,7 +706,7 @@ function buildCombinedArgs(inputs, output, info, crossfade, o) {
     let aPrev = "a0";
     for (let k = 1; k < n; k++) {
       const last = k === n - 1;
-      const vOut = last ? "vout" : `vx${k}`;
+      const vOut = last ? vEnd : `vx${k}`;
       const aOut = last ? "aout" : `ax${k}`;
       f.push(`[${vPrev}][v${k}]xfade=transition=fade:duration=${t(xf)}:offset=${t(acc - xf)}[${vOut}]`);
       if (info.hasAudio) f.push(`[${aPrev}][a${k}]acrossfade=d=${t(xf)}:c1=tri:c2=tri[${aOut}]`);
@@ -690,8 +716,9 @@ function buildCombinedArgs(inputs, output, info, crossfade, o) {
     }
   } else {
     const pads = inputs.map((_, i) => info.hasAudio ? `[v${i}][a${i}]` : `[v${i}]`).join("");
-    f.push(`${pads}concat=n=${n}:v=1:a=${info.hasAudio ? 1 : 0}${info.hasAudio ? "[vout][aout]" : "[vout]"}`);
+    f.push(`${pads}concat=n=${n}:v=1:a=${info.hasAudio ? 1 : 0}${info.hasAudio ? `[${vEnd}][aout]` : `[${vEnd}]`}`);
   }
+  if (o.subtitles) f.push(`[${vEnd}]${subtitlesFilter(o.subtitles)}[vout]`);
   args.push("-filter_complex", f.join(";"), "-map", "[vout]");
   if (info.hasAudio) args.push("-map", "[aout]");
   args.push(...encodeArgs(o), output);
@@ -742,6 +769,173 @@ async function computeRms(ffmpeg2, input, signal) {
   const r = await run(ffmpeg2, buildAudioPcmArgs(input, RATE), { signal, onStdoutBytes: (b) => acc.push(b) });
   if (r.code !== 0) throw new AppError("PROCESSING_FAILED", "Couldn't analyze the audio.", void 0, r.stderr.slice(-500));
   return acc.finish();
+}
+
+// src/core/captions.ts
+var CAPTION_SIZES = ["small", "medium", "large"];
+var CAPTION_POSITIONS = ["bottom", "middle", "top"];
+var DEFAULT_CAPTIONS = { enabled: true, size: "medium", position: "bottom" };
+var r3 = (n) => Math.round(n * 1e3) / 1e3;
+function normalizeCaptionOptions(input) {
+  const o = input && typeof input === "object" ? input : {};
+  return {
+    enabled: o.enabled === true,
+    size: CAPTION_SIZES.includes(o.size) ? o.size : DEFAULT_CAPTIONS.size,
+    position: CAPTION_POSITIONS.includes(o.position) ? o.position : DEFAULT_CAPTIONS.position
+  };
+}
+var SPECIAL_TOKEN = /^\[_[^\]]*\]$|^<\|.*\|>$/;
+var PUNCTUATION_ONLY = /^[^\p{L}\p{N}]+$/u;
+var NON_SPEECH = /^[[(*♪].*[\])*♪]$|^♪+$/;
+var MIN_WORD = 0.05;
+var ms = (v) => typeof v === "number" && Number.isFinite(v) ? v / 1e3 : null;
+function parseWhisperJson(json, offset = 0) {
+  let data;
+  try {
+    data = JSON.parse(json);
+  } catch {
+    throw new Error("Unreadable whisper output (not JSON)");
+  }
+  const segments = [];
+  for (const seg of Array.isArray(data?.transcription) ? data.transcription : []) {
+    const words = [];
+    for (const tok of Array.isArray(seg?.tokens) ? seg.tokens : []) {
+      const raw = typeof tok?.text === "string" ? tok.text : "";
+      const text = raw.trim();
+      if (!text || SPECIAL_TOKEN.test(text)) continue;
+      const from = ms(tok.offsets?.from);
+      const to = ms(tok.offsets?.to);
+      if (from === null || to === null) continue;
+      const last = words[words.length - 1];
+      if (last && !/^\s/.test(raw)) {
+        last.text += text;
+        if (!PUNCTUATION_ONLY.test(text)) last.end = Math.max(last.end, to);
+      } else {
+        words.push({ start: from, end: Math.max(from, to), text });
+      }
+    }
+    const spoken = words.filter((w) => !NON_SPEECH.test(w.text) && !PUNCTUATION_ONLY.test(w.text));
+    if (spoken.length === 0) continue;
+    spoken.forEach((w, i) => {
+      if (w.end - w.start < MIN_WORD) {
+        const next = spoken[i + 1]?.start ?? w.start + 0.3;
+        w.end = Math.max(w.start + MIN_WORD, Math.min(next, w.start + 0.3));
+      }
+    });
+    segments.push({
+      start: r3(spoken[0].start + offset),
+      end: r3(Math.max(...spoken.map((w) => w.end)) + offset),
+      text: spoken.map((w) => w.text).join(" "),
+      words: spoken.map((w) => ({ start: r3(w.start + offset), end: r3(w.end + offset), text: w.text }))
+    });
+  }
+  return { segments };
+}
+function mergeTranscripts(parts) {
+  return { segments: parts.flatMap((p) => p.segments).sort((a, b) => a.start - b.start) };
+}
+function remapWords(transcript, pieces, crossfade) {
+  const xf = effectiveCrossfade(pieces.map((p) => p.duration), crossfade);
+  const words = transcript.segments.flatMap((s) => s.words);
+  let outStart = 0;
+  return pieces.map((p, k) => {
+    const srcEnd = p.srcStart + p.duration;
+    const visibleFrom = outStart + (k > 0 ? xf / 2 : 0);
+    const visibleTo = outStart + p.duration - (k < pieces.length - 1 ? xf / 2 : 0);
+    const out = [];
+    for (const w of words) {
+      const inside = Math.min(w.end, srcEnd) - Math.max(w.start, p.srcStart);
+      const len = Math.max(w.end - w.start, 1e-3);
+      if (inside <= 0 || inside < len / 2) continue;
+      const start = Math.max(visibleFrom, outStart + (w.start - p.srcStart));
+      const end = Math.min(visibleTo, outStart + (w.end - p.srcStart));
+      if (end - start > 0.01) out.push({ start: r3(start), end: r3(end), text: w.text });
+    }
+    outStart += p.duration - xf;
+    return out;
+  });
+}
+var DEFAULT_CUE_OPTIONS = { maxChars: 32, maxDuration: 3, maxGap: 0.8, minDuration: 0.6 };
+var SENTENCE_END = /[.?!]["')\]]*$/;
+var CLAUSE_END = /[,;:]$/;
+function buildCues(groups, opts = {}) {
+  const o = { ...DEFAULT_CUE_OPTIONS, ...opts };
+  const cues = [];
+  for (const group of groups) {
+    let cur = [];
+    const flush = () => {
+      if (cur.length) cues.push({ start: cur[0].start, end: cur[cur.length - 1].end, text: cur.map((w) => w.text).join(" ") });
+      cur = [];
+    };
+    for (const w of group) {
+      if (cur.length) {
+        const prev = cur[cur.length - 1];
+        const length = cur.reduce((n, x) => n + x.text.length + 1, 0) + w.text.length;
+        if (length > o.maxChars || w.end - cur[0].start > o.maxDuration || w.start - prev.end > o.maxGap || SENTENCE_END.test(prev.text)) flush();
+      }
+      cur.push(w);
+      if (CLAUSE_END.test(w.text) && cur.reduce((n, x) => n + x.text.length + 1, 0) >= o.maxChars / 2) flush();
+    }
+    flush();
+  }
+  cues.sort((a, b) => a.start - b.start);
+  for (let i = 0; i < cues.length; i++) {
+    const next = cues[i + 1]?.start ?? Infinity;
+    const wanted = Math.max(cues[i].end, cues[i].start + o.minDuration);
+    cues[i].end = r3(Math.min(wanted, Math.max(cues[i].end, next)));
+  }
+  return cues;
+}
+var SIZE_FRACTION = { small: 0.05, medium: 0.065, large: 0.08 };
+var ALIGNMENT = { bottom: 2, middle: 5, top: 8 };
+function captionLayout(width, height, size, position) {
+  const fontSize = Math.round(Math.min(width, height) * SIZE_FRACTION[size]);
+  const portrait = height > width;
+  const marginH = Math.round(width * 0.06);
+  const marginV = Math.round(height * (portrait ? position === "bottom" ? 0.2 : 0.12 : 0.06));
+  const maxChars = Math.max(12, Math.min(42, Math.floor((width - 2 * marginH) / (fontSize * 0.5))));
+  return { fontSize, alignment: ALIGNMENT[position], marginH, marginV, maxChars };
+}
+function assTime(seconds) {
+  const cs = Math.max(0, Math.round(seconds * 100));
+  const h = Math.floor(cs / 36e4);
+  const m = Math.floor(cs % 36e4 / 6e3);
+  const s = Math.floor(cs % 6e3 / 100);
+  const c = cs % 100;
+  return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(c).padStart(2, "0")}`;
+}
+function escapeAssText(text) {
+  return text.replace(/\\/g, "\uFF3C").replace(/\{/g, "(").replace(/\}/g, ")").replace(/[\r\n]+/g, " ").trim();
+}
+function buildAss(cues, width, height, layout) {
+  const { fontSize, alignment, marginH, marginV } = layout;
+  const outline = Math.max(2, Math.round(fontSize * 0.07));
+  const shadow = Math.max(1, Math.round(fontSize * 0.03));
+  const lines = [
+    "[Script Info]",
+    "ScriptType: v4.00+",
+    `PlayResX: ${width}`,
+    `PlayResY: ${height}`,
+    "WrapStyle: 0",
+    "ScaledBorderAndShadow: yes",
+    "YCbCr Matrix: TV.709",
+    "",
+    "[V4+ Styles]",
+    "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+    // White bold text, black outline, soft shadow. Colours are &HAABBGGRR (AA = transparency).
+    `Style: Default,Arial,${fontSize},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,${outline},${shadow},${alignment},${marginH},${marginH},${marginV},1`,
+    "",
+    "[Events]",
+    "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+    ...cues.map((c) => `Dialogue: 0,${assTime(c.start)},${assTime(c.end)},Default,,0,0,0,,${escapeAssText(c.text)}`),
+    ""
+  ];
+  return lines.join("\n");
+}
+function buildCaptionFile(transcript, pieces, crossfade, frame, opts) {
+  const layout = captionLayout(frame.width, frame.height, opts.size, opts.position);
+  const cues = buildCues(remapWords(transcript, pieces, crossfade), { maxChars: layout.maxChars });
+  return cues.length ? buildAss(cues, frame.width, frame.height, layout) : null;
 }
 
 // src/core/downloader.ts
@@ -991,6 +1185,112 @@ async function fetchInfo(ytdlp, url, maxRes, signal) {
   return parseInfo(r.stdout, maxRes);
 }
 
+// src/core/transcribe.ts
+var import_promises3 = require("node:fs/promises");
+var import_node_os3 = require("node:os");
+var import_node_path5 = require("node:path");
+var t2 = (n) => (Math.round(n * 1e3) / 1e3).toFixed(3);
+function extractAudioArgs(clip, wavOut) {
+  return [
+    "-hide_banner",
+    "-nostdin",
+    "-n",
+    "-loglevel",
+    "error",
+    "-ss",
+    t2(clip.start),
+    "-t",
+    t2(clip.duration),
+    "-i",
+    clip.path,
+    "-vn",
+    "-ac",
+    "1",
+    "-ar",
+    "16000",
+    "-c:a",
+    "pcm_s16le",
+    wavOut
+  ];
+}
+function whisperArgs(model, wav, outBase, threads2) {
+  return [
+    "-m",
+    model,
+    "-f",
+    wav,
+    "-l",
+    "en",
+    "-t",
+    String(threads2),
+    "-ojf",
+    // --output-json-full: includes each token's start/end time
+    "-of",
+    outBase,
+    // output path without the .json extension
+    "-sns",
+    // suppress non-speech tokens like "[Music]"
+    "-np",
+    // no extra console output...
+    "-pp"
+    // ...except progress lines, which we read for the progress bar
+  ];
+}
+function parseWhisperProgress(chunk) {
+  const m = [...chunk.matchAll(/progress\s*=\s*(\d+)%/g)];
+  return m.length ? Math.min(100, Number(m[m.length - 1][1])) : null;
+}
+var threads = () => Math.max(1, Math.min(8, (0, import_node_os3.availableParallelism)() - 1));
+async function transcribeOne(ctx, item, name, onPct = () => {
+}) {
+  const wav = (0, import_node_path5.join)(ctx.workDir, `${name}.wav`);
+  const outBase = (0, import_node_path5.join)(ctx.workDir, name);
+  const a = await run(ctx.ffmpeg, extractAudioArgs(item.clip, wav), { signal: ctx.signal });
+  if (a.code !== 0) throw new AppError("PROCESSING_FAILED", "Couldn't extract audio for captions.", void 0, a.stderr.slice(-1e3));
+  const env = process.platform === "linux" ? { LD_LIBRARY_PATH: [(0, import_node_path5.dirname)(ctx.whisper.cli), process.env.LD_LIBRARY_PATH].filter(Boolean).join(":") } : void 0;
+  const w = await run(ctx.whisper.cli, whisperArgs(ctx.whisper.model, wav, outBase, threads()), {
+    signal: ctx.signal,
+    env,
+    onStderr: (s) => {
+      const p = parseWhisperProgress(s);
+      if (p !== null) onPct(p);
+    },
+    onStdout: (s) => {
+      const p = parseWhisperProgress(s);
+      if (p !== null) onPct(p);
+    }
+  });
+  if (w.code !== 0) {
+    const last = w.stderr.trim().split(/\r?\n/).slice(-2).join(" ");
+    throw new AppError("PROCESSING_FAILED", "Transcription failed.", last || "Try turning captions off.", w.stderr.slice(-2e3));
+  }
+  const json = await (0, import_promises3.readFile)(`${outBase}.json`, "utf8").catch(() => {
+    throw new AppError("PROCESSING_FAILED", "Transcription produced no output.", "Try turning captions off.");
+  });
+  return parseWhisperJson(json, item.srcStart);
+}
+async function transcribeAll(ctx, items, onProgress = () => {
+}) {
+  const parts = [];
+  const total = items.reduce((s, i) => s + i.clip.duration, 0) || 1;
+  let doneSec = 0;
+  for (const [i, item] of items.entries()) {
+    if (ctx.signal.aborted) throw cancelledError();
+    onProgress(i, items.length, doneSec / total * 100);
+    parts.push(
+      await transcribeOne(
+        ctx,
+        item,
+        `speech_${String(i).padStart(2, "0")}`,
+        (p) => onProgress(i, items.length, (doneSec + p / 100 * item.clip.duration) / total * 100)
+      )
+    );
+    doneSec += item.clip.duration;
+  }
+  onProgress(items.length, items.length, 100);
+  return mergeTranscripts(parts);
+}
+
 // src/core/pipeline.ts
 async function analyze(bins, rawUrl, job, opts, progress) {
   const parsed = parseYouTubeUrl(rawUrl);
@@ -1042,9 +1342,10 @@ async function probe(ffprobe, file, signal) {
   if (r.code !== 0) throw new AppError("PROCESSING_FAILED", "Couldn't read the downloaded video.", void 0, r.stderr.slice(-500));
   return parseProbe(r.stdout);
 }
-async function ffmpeg(bin, args, expectSec, signal, onPct) {
+async function ffmpeg(bin, args, expectSec, signal, onPct, cwd) {
   const r = await run(bin, args, {
     signal,
+    cwd,
     onStdout: (s) => {
       const sec = parseProgressSeconds(s);
       if (sec !== null && expectSec > 0) onPct(Math.min(100, sec / expectSec * 100));
@@ -1063,12 +1364,14 @@ async function exportClip(bins, req, job, progress) {
   if (segments.length === 0) throw new AppError("PROCESSING_FAILED", "No segments selected.", "Add at least one segment on the graph.");
   const downloadMode = opt.downloadMode;
   const keepSource = downloadMode === "full" && opt.keepSource;
+  const captions = normalizeCaptionOptions(req.captions);
   const signal = job.signal;
   const check = () => {
     if (signal.aborted) throw cancelledError();
   };
+  if (captions.enabled && !bins.whisper) throw missingWhisperError();
   progress({ stage: "fetching", message: "Checking output folder\u2026" });
-  await (0, import_promises3.mkdir)(opt.outputDir, { recursive: true }).catch(() => void 0);
+  await (0, import_promises4.mkdir)(opt.outputDir, { recursive: true }).catch(() => void 0);
   await preflight(
     opt.outputDir,
     job.tmpDir,
@@ -1099,6 +1402,24 @@ async function exportClip(bins, req, job, progress) {
   }
   const vertical = req.aspect === "vertical";
   const enc = { maxHeight: req.maxResolution, aspect: req.aspect ?? "original", reframe: req.reframe ?? "blur" };
+  let transcript = null;
+  if (captions.enabled && bins.whisper && info.hasAudio) {
+    transcript = await transcribeAll(
+      { ffmpeg: bins.ffmpeg, whisper: bins.whisper, workDir: job.tmpDir, signal },
+      inputs.map((clip, i) => ({ clip, srcStart: segments[i].start })),
+      (done, total, pct) => progress({ stage: "transcribing", message: `Transcribing speech (${Math.min(done + 1, total)}/${total})`, current: done, total, percent: pct })
+    );
+    check();
+  }
+  const frame = frameSize(info, enc);
+  const writeCaptions = async (name, pieces, crossfade) => {
+    if (!transcript) return void 0;
+    const ass = buildCaptionFile(transcript, pieces, crossfade, frame, captions);
+    if (!ass) return void 0;
+    await (0, import_promises4.writeFile)((0, import_node_path6.join)(job.tmpDir, name), ass, "utf8");
+    return name;
+  };
+  const pieceOf = (i) => ({ srcStart: segments[i].start, duration: inputs[i].duration });
   const folder = await createVideoFolder(opt.outputDir, a.title, a.videoId);
   const files = [];
   try {
@@ -1113,8 +1434,9 @@ async function exportClip(bins, req, job, progress) {
     const report = (label, sec) => (p) => progress({ stage: "processing", message: label, current: step, total: steps, percent: (doneSec + p / 100 * sec) / totalSec * 100 });
     if (wantCombined) {
       step++;
-      const out = (0, import_node_path5.join)(folder, highlightFileName(a.title, req.target, vertical));
-      await ffmpeg(bins.ffmpeg, buildCombinedArgs(inputs, out, info, req.crossfade, enc), combinedSec, signal, report("Rendering highlight", combinedSec));
+      const out = (0, import_node_path6.join)(folder, highlightFileName(a.title, req.target, vertical));
+      const subtitles = await writeCaptions("captions_combined.ass", inputs.map((_, i) => pieceOf(i)), req.crossfade);
+      await ffmpeg(bins.ffmpeg, buildCombinedArgs(inputs, out, info, req.crossfade, { ...enc, subtitles }), combinedSec, signal, report("Rendering highlight", combinedSec), job.tmpDir);
       files.push(out);
       doneSec += combinedSec;
     }
@@ -1122,15 +1444,16 @@ async function exportClip(bins, req, job, progress) {
       for (let i = 0; i < inputs.length; i++) {
         step++;
         check();
-        const out = (0, import_node_path5.join)(folder, clipFileName(i, segments[i], vertical));
-        await ffmpeg(bins.ffmpeg, buildClipArgs(inputs[i], out, info, enc), inputs[i].duration, signal, report(`Rendering clip ${i + 1}/${inputs.length}`, inputs[i].duration));
+        const out = (0, import_node_path6.join)(folder, clipFileName(i, segments[i], vertical));
+        const subtitles = await writeCaptions(`captions_clip_${String(i + 1).padStart(2, "0")}.ass`, [pieceOf(i)], 0);
+        await ffmpeg(bins.ffmpeg, buildClipArgs(inputs[i], out, info, { ...enc, subtitles }), inputs[i].duration, signal, report(`Rendering clip ${i + 1}/${inputs.length}`, inputs[i].duration), job.tmpDir);
         files.push(out);
         doneSec += inputs[i].duration;
       }
     }
     if (keepSource && fullFile) {
       check();
-      const dest = (0, import_node_path5.join)(folder, fullVideoFileName(a.title).replace(/\.mp4$/, (0, import_node_path5.extname)(fullFile) || ".mp4"));
+      const dest = (0, import_node_path6.join)(folder, fullVideoFileName(a.title).replace(/\.mp4$/, (0, import_node_path6.extname)(fullFile) || ".mp4"));
       await moveNoOverwrite(fullFile, dest);
       files.push(dest);
     }
@@ -1144,7 +1467,7 @@ async function exportClip(bins, req, job, progress) {
 
 // src/core/settings.ts
 var import_node_fs5 = require("node:fs");
-var import_node_path6 = require("node:path");
+var import_node_path7 = require("node:path");
 
 // src/core/types.ts
 var SOURCE_LABELS = {
@@ -1169,6 +1492,9 @@ function defaultSettings() {
     keepSource: false,
     aspect: "vertical",
     reframe: "blur",
+    captions: true,
+    captionSize: "medium",
+    captionPosition: "bottom",
     acceptedNotice: false
   };
 }
@@ -1177,7 +1503,7 @@ var oneOf = (v, opts, d) => opts.includes(v) ? v : d;
 function normalizeSettings(input, base = defaultSettings()) {
   const s = input && typeof input === "object" ? input : {};
   return {
-    outputDir: typeof s.outputDir === "string" && (0, import_node_path6.isAbsolute)(s.outputDir) ? s.outputDir : base.outputDir,
+    outputDir: typeof s.outputDir === "string" && (0, import_node_path7.isAbsolute)(s.outputDir) ? s.outputDir : base.outputDir,
     targetLength: num(s.targetLength, 10, 600, base.targetLength),
     maxResolution: num(s.maxResolution, 144, 4320, base.maxResolution),
     crossfade: typeof s.crossfade === "boolean" ? s.crossfade : base.crossfade,
@@ -1189,6 +1515,9 @@ function normalizeSettings(input, base = defaultSettings()) {
     keepSource: typeof s.keepSource === "boolean" ? s.keepSource : base.keepSource,
     aspect: oneOf(s.aspect, ["original", "vertical"], base.aspect),
     reframe: oneOf(s.reframe, ["blur", "crop"], base.reframe),
+    captions: typeof s.captions === "boolean" ? s.captions : base.captions,
+    captionSize: oneOf(s.captionSize, CAPTION_SIZES, base.captionSize),
+    captionPosition: oneOf(s.captionPosition, CAPTION_POSITIONS, base.captionPosition),
     acceptedNotice: typeof s.acceptedNotice === "boolean" ? s.acceptedNotice : base.acceptedNotice
   };
 }
@@ -1211,7 +1540,7 @@ var SettingsStore = class {
   }
   update(patch) {
     this.current = normalizeSettings({ ...this.current, ...patch }, this.current);
-    (0, import_node_fs5.mkdirSync)((0, import_node_path6.dirname)(this.file), { recursive: true });
+    (0, import_node_fs5.mkdirSync)((0, import_node_path7.dirname)(this.file), { recursive: true });
     const tmp = `${this.file}.tmp`;
     (0, import_node_fs5.writeFileSync)(tmp, JSON.stringify(this.current, null, 2));
     (0, import_node_fs5.renameSync)(tmp, this.file);
@@ -1236,6 +1565,10 @@ Options:
       --vertical              9:16 output for TikTok / Shorts (default from settings)
       --landscape             Keep the original shape
       --reframe <blur|crop>   Vertical framing: blurred background or centre crop
+      --captions              Burn in auto captions (default from settings: on)
+      --no-captions           No captions
+      --caption-size <small|medium|large>
+      --caption-pos <bottom|middle|top>
   -b, --batch <file>          Read URLs from a text file (one per line)
       --plan                  Only print the selected segments; don't download
       --ignore-heatmap        Skip replay data (test the fallback chain)
@@ -1280,6 +1613,18 @@ function parseArgs(argv) {
       case "--reframe":
         o.reframe = val();
         break;
+      case "--captions":
+        o.captions = true;
+        break;
+      case "--no-captions":
+        o.captions = false;
+        break;
+      case "--caption-size":
+        o.captionSize = val();
+        break;
+      case "--caption-pos":
+        o.captionPos = val();
+        break;
       case "-b":
       case "--batch":
         o.batch = val();
@@ -1321,7 +1666,7 @@ async function main() {
   for (const bad of invalid) console.error(`Skipping "${bad.input}": ${bad.error}`);
   if (duplicates) console.error(`Skipping ${duplicates} duplicate URL(s).`);
   if (items.length === 0) throw new Error("No valid YouTube video URLs given.");
-  const settings = new SettingsStore((0, import_node_path7.join)((0, import_node_os3.homedir)(), ".clipping-app", "settings.json")).get();
+  const settings = new SettingsStore((0, import_node_path8.join)((0, import_node_os4.homedir)(), ".clipping-app", "settings.json")).get();
   const target = o.target ? Number(o.target) : settings.targetLength;
   const maxRes = o.maxRes ? Number(o.maxRes) : settings.maxResolution;
   const downloadMode = o.download ?? settings.downloadMode;
@@ -1331,9 +1676,16 @@ async function main() {
   if (!["sections", "full"].includes(downloadMode)) throw new Error("--download must be sections or full");
   if (!["combined", "individual", "both"].includes(exportMode)) throw new Error("--export must be combined, individual or both");
   if (!["blur", "crop"].includes(reframe)) throw new Error("--reframe must be blur or crop");
+  const captions = {
+    enabled: typeof o.captions === "boolean" ? o.captions : settings.captions,
+    size: o.captionSize ?? settings.captionSize,
+    position: o.captionPos ?? settings.captionPosition
+  };
+  if (!CAPTION_SIZES.includes(captions.size)) throw new Error("--caption-size must be small, medium or large");
+  if (!CAPTION_POSITIONS.includes(captions.position)) throw new Error("--caption-pos must be bottom, middle or top");
   if (!(target > 0)) throw new Error("--target must be a positive number");
   const here = typeof __dirname !== "undefined" ? __dirname : process.cwd();
-  const bins = requireBinaries([(0, import_node_path7.join)(here, "bin"), (0, import_node_path7.join)(here, "..", "bin"), (0, import_node_path7.join)((0, import_node_path7.dirname)(process.execPath), "bin")]);
+  const bins = requireBinaries([(0, import_node_path8.join)(here, "bin"), (0, import_node_path8.join)(here, "..", "bin"), (0, import_node_path8.join)((0, import_node_path8.dirname)(process.execPath), "bin")]);
   const jobs = new JobManager();
   let stopping = false;
   process.on("SIGINT", () => {
@@ -1382,7 +1734,8 @@ async function main() {
             crossfade: o.noCrossfade || !settings.crossfade ? 0 : settings.crossfadeDuration,
             aspect,
             reframe,
-            options: { outputDir: (0, import_node_path7.resolve)(String(o.out ?? settings.outputDir)), downloadMode, exportMode, keepSource: !!o.keepSource || settings.keepSource }
+            captions,
+            options: { outputDir: (0, import_node_path8.resolve)(String(o.out ?? settings.outputDir)), downloadMode, exportMode, keepSource: !!o.keepSource || settings.keepSource }
           },
           job,
           progress

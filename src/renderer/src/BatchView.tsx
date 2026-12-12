@@ -54,7 +54,7 @@ export default function BatchView({ settings, output, onOutputChange, target, on
       window.api.onProgress((p: JobProgress) => {
         const i = current.current;
         if (i === null) return;
-        const status: Status | undefined = p.stage === 'downloading' ? 'downloading' : p.stage === 'processing' ? 'processing' : undefined;
+        const status: Status | undefined = p.stage === 'downloading' ? 'downloading' : p.stage === 'processing' || p.stage === 'transcribing' ? 'processing' : undefined;
         update(i, { message: p.message, percent: p.percent, ...(status ? { status } : {}) });
       }),
     [],
@@ -93,6 +93,7 @@ export default function BatchView({ settings, output, onOutputChange, target, on
         crossfade: output.crossfadeOn ? settings.crossfadeDuration : 0,
         aspect: output.aspect,
         reframe: output.reframe,
+        captions: { enabled: output.captions, size: settings.captionSize, position: settings.captionPosition },
         options: {
           outputDir: output.outputDir,
           downloadMode: output.downloadMode,
