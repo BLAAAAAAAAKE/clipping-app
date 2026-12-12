@@ -1,6 +1,7 @@
 // The IPC surface exposed to the renderer via the preload script.
 import type { AnalysisResult, AppErrorInfo, ExportRequest, ExportResult, JobProgress, Settings } from '../core/types';
 import type { CreatorInfo, PostForm, PrivacyLevel, VideoFacts } from '../core/tiktok';
+import type { TrendingPage, TrendingPeriod } from '../core/discover';
 import type { PostProgress, PostResult } from '../core/tiktokApi';
 
 export interface TikTokStatus {
@@ -45,6 +46,9 @@ export interface ClipApi {
   binaryStatus(): Promise<BinaryStatus>;
   updateYtDlp(): Promise<Result<{ version: string; output: string }>>;
   onProgress(cb: (p: JobProgress) => void): () => void;
+
+  // Trending tab (FR-48..FR-52). A new request cancels the previous one (it then resolves CANCELLED).
+  listTrending(topic: string, period: TrendingPeriod, page: number): Promise<Result<TrendingPage>>;
 
   // TikTok (FR-41..FR-47)
   tiktokStatus(): Promise<TikTokStatus>;

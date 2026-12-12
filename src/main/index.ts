@@ -3,6 +3,8 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell } from 'elect
 import { existsSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { binaryVersion, findBinary, findWhisper, requireBinaries, updateYtDlp } from '../core/binaries';
+import type { TrendingPeriod } from '../core/discover';
+import { fetchTrending } from '../core/metadata';
 import { AppError, toAppError } from '../core/errors';
 import { JobManager } from '../core/jobs';
 import { analyze, exportClip } from '../core/pipeline';
@@ -49,6 +51,8 @@ async function wrap<T>(fn: () => Promise<T>): Promise<Result<T>> {
 }
 
 const sendProgress = (p: JobProgress) => win?.webContents.send('job:progress', p);
+/** The Trending search in flight, if any. Separate from `jobs`, so browsing works during an export. */
+let trendingAbort: AbortController | null = null;
 
 function registerIpc(): void {
   ipcMain.handle('settings:get', () => settings.get());
@@ -72,6 +76,21 @@ function registerIpc(): void {
       producedPaths.add(result.folder);
       result.files.forEach((f) => producedPaths.add(f));
       return result;
+    }),
+  );
+
+  ipcMain.handle('discover:list', (_e, topic: unknown, period: unknown, page: unknown) =>
+    wrap(async () => {
+      trendingAbort?.abort(); // only the latest search matters
+      const ac = new AbortController();
+      trendingAbort = ac;
+      try {
+        const bins = requireBinaries(binDirs());
+        // fetchTrending validates topic, period and page (they come from the window, so never trusted).
+        return await fetchTrending(bins.ytdlp, String(topic ?? ''), period as TrendingPeriod, Number(page), ac.signal);
+      } finally {
+        if (trendingAbort === ac) trendingAbort = null;
+      }
     }),
   );
 

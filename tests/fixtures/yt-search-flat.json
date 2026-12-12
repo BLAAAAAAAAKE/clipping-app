@@ -1,0 +1,300 @@
+{
+ "id": "podcast",
+ "title": "podcast",
+ "_type": "playlist",
+ "entries": [
+  {
+   "_type": "url",
+   "url": "https://www.youtube.com/podcasts",
+   "title": "Podcasts"
+  },
+  {
+   "_type": "url",
+   "ie_key": "Youtube",
+   "id": "rtx3_YVCrqk",
+   "url": "https://www.youtube.com/watch?v=rtx3_YVCrqk",
+   "title": "SYLVAIN DURIF: HE CLAIMS TO BE THE COSMIC CHRIST… AND WANTS TO BECOME PRESIDENT!",
+   "duration": 6780,
+   "channel": "LEGEND",
+   "uploader": "LEGEND",
+   "view_count": 3633031,
+   "live_status": null,
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/rtx3_YVCrqk/hq720.jpg?sqp=-oaymwEcCOgCEMoBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLDslNSUV6uXyRNzswClsx6AFsi0ng",
+     "height": 202,
+     "width": 360
+    },
+    {
+     "url": "https://i.ytimg.com/vi/rtx3_YVCrqk/hq720.jpg?sqp=-oaymwEcCNAFEJQDSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLCOo-ZKsVScdTMH9J8S5z_8r9WKVQ",
+     "height": 404,
+     "width": 720
+    }
+   ]
+  },
+  {
+   "_type": "url",
+   "ie_key": "Youtube",
+   "id": "qyA5_uVIEy0",
+   "url": "https://www.youtube.com/watch?v=qyA5_uVIEy0",
+   "title": "#1 Brain Scientist: Activate 100% of Your Brain and Achieve Everything You Want",
+   "duration": 4166,
+   "channel": "Mel Robbins",
+   "uploader": "Mel Robbins",
+   "view_count": 230879,
+   "live_status": null,
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/qyA5_uVIEy0/hq720.jpg?sqp=-oaymwEcCOgCEMoBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLC_zNZ8fHm5I4s5Zrgwq3_i1WYArg",
+     "height": 202,
+     "width": 360
+    },
+    {
+     "url": "https://i.ytimg.com/vi/qyA5_uVIEy0/hq720.jpg?sqp=-oaymwEcCNAFEJQDSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLAXDS73D0_azDNVR7mueHytUIbo3g",
+     "height": 404,
+     "width": 720
+    }
+   ]
+  },
+  {
+   "_type": "url",
+   "ie_key": "Youtube",
+   "id": "Put_ebpxQXU",
+   "url": "https://www.youtube.com/watch?v=Put_ebpxQXU",
+   "title": "Cardi B on the Moment She Knew Her Marriage Was Over",
+   "duration": 2844,
+   "channel": "Jay Shetty Podcast",
+   "uploader": "Jay Shetty Podcast",
+   "view_count": 1646232,
+   "live_status": null,
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/Put_ebpxQXU/hq720.jpg?sqp=-oaymwEcCOgCEMoBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLAkIQaZtmVdHz7B1FOLijcUHVW1ag",
+     "height": 202,
+     "width": 360
+    },
+    {
+     "url": "https://i.ytimg.com/vi/Put_ebpxQXU/hq720.jpg?sqp=-oaymwEcCNAFEJQDSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLCuyeXCytg0oI_Z_b-Svvio1vXAPA",
+     "height": 404,
+     "width": 720
+    }
+   ]
+  },
+  {
+   "_type": "url",
+   "ie_key": "Youtube",
+   "id": "7OZBC90_4nA",
+   "url": "https://www.youtube.com/watch?v=7OZBC90_4nA",
+   "title": "Jonathan Roumie on Witches Targeting Him for Playing Jesus",
+   "duration": 4927,
+   "channel": "Bryce Crawford Podcast",
+   "uploader": "Bryce Crawford Podcast",
+   "view_count": 1355351,
+   "live_status": null,
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/7OZBC90_4nA/hq720.jpg?sqp=-oaymwEcCOgCEMoBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLDkvhb-Ln0p49_dSXtTQ9AaSpL63Q",
+     "height": 202,
+     "width": 360
+    },
+    {
+     "url": "https://i.ytimg.com/vi/7OZBC90_4nA/hq720.jpg?sqp=-oaymwEcCNAFEJQDSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLAGDSN9qxwiYFSZSbCEa9PCfDRX4w",
+     "height": 404,
+     "width": 720
+    }
+   ]
+  },
+  {
+   "_type": "url",
+   "ie_key": "Youtube",
+   "id": "4Unch--PmW0",
+   "url": "https://www.youtube.com/watch?v=4Unch--PmW0",
+   "title": "Billionaire's WARNING: The AI Bubble Is A Massive Lie! | Steve Eisman",
+   "duration": 5639,
+   "channel": "The Diary Of A CEO and Steve Eisman",
+   "uploader": "The Diary Of A CEO and Steve Eisman",
+   "view_count": 6263816,
+   "live_status": null,
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/4Unch--PmW0/hq720.jpg?sqp=-oaymwEcCOgCEMoBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLCtorVGVmpQpkBJUgnOF9jklsVkJQ",
+     "height": 202,
+     "width": 360
+    },
+    {
+     "url": "https://i.ytimg.com/vi/4Unch--PmW0/hq720.jpg?sqp=-oaymwEcCNAFEJQDSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLDa03fUmPpwR6K9vWeAFZsvfouyIw",
+     "height": 404,
+     "width": 720
+    }
+   ]
+  },
+  {
+   "_type": "url",
+   "ie_key": "Youtube",
+   "id": "IkhmdTqSvJw",
+   "url": "https://www.youtube.com/watch?v=IkhmdTqSvJw",
+   "title": "UFO Cover-Up Analyst: The Secret Alien Programs Nobody Is Talking About! | Eric Weinstein",
+   "duration": 6778,
+   "channel": "The Diary Of A CEO",
+   "uploader": "The Diary Of A CEO",
+   "view_count": 5412271,
+   "live_status": null,
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/IkhmdTqSvJw/hq720.jpg?sqp=-oaymwEcCOgCEMoBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLCb0sB7X3iPuJ8UK27VcvD_C7gDiw",
+     "height": 202,
+     "width": 360
+    },
+    {
+     "url": "https://i.ytimg.com/vi/IkhmdTqSvJw/hq720.jpg?sqp=-oaymwEcCNAFEJQDSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLBlaQeqYVmc_m_Hgp8JXnsJtpiA9w",
+     "height": 404,
+     "width": 720
+    }
+   ]
+  },
+  {
+   "_type": "url",
+   "ie_key": "Youtube",
+   "id": "rjWGKaLrHpw",
+   "url": "https://www.youtube.com/watch?v=rjWGKaLrHpw",
+   "title": "We Found Evidence of ANOTHER Civilization? Astronomer David Kipping",
+   "duration": 5865,
+   "channel": "Solomin Podcast  and Cool Worlds",
+   "uploader": "Solomin Podcast  and Cool Worlds",
+   "view_count": 2101451,
+   "live_status": null,
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/rjWGKaLrHpw/hq720_custom_2.jpg?sqp=CKjj8tgG-oaymwEcCOgCEMoBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLAiU27olCbEdOmCoqwNlq1YOXIkQQ",
+     "height": 202,
+     "width": 360
+    },
+    {
+     "url": "https://i.ytimg.com/vi/rjWGKaLrHpw/hq720_custom_2.jpg?sqp=CKjj8tgG-oaymwEcCNAFEJQDSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLCV5cipRJDWY6oYF-3S7mfjpN21bA",
+     "height": 404,
+     "width": 720
+    }
+   ]
+  },
+  {
+   "_type": "url",
+   "ie_key": "Youtube",
+   "id": "JtqP8AufO64",
+   "url": "https://www.youtube.com/watch?v=JtqP8AufO64",
+   "title": "The Singularity is Here with Elon Musk",
+   "duration": 5642,
+   "channel": "Tim Pool Show and 3 more",
+   "uploader": "Tim Pool Show and 3 more",
+   "view_count": 3460635,
+   "live_status": null,
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/JtqP8AufO64/hq720.jpg?sqp=-oaymwEcCOgCEMoBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLDj1olRWt2Hrb0q35i1Y65yv2RWaQ",
+     "height": 202,
+     "width": 360
+    },
+    {
+     "url": "https://i.ytimg.com/vi/JtqP8AufO64/hq720.jpg?sqp=-oaymwEcCNAFEJQDSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLBCzHpJnqq3cxsj5hGeFDA9fansTA",
+     "height": 404,
+     "width": 720
+    }
+   ]
+  },
+  {
+   "_type": "url",
+   "ie_key": "Youtube",
+   "id": "hev5j-iFmwo",
+   "url": "https://www.youtube.com/watch?v=hev5j-iFmwo",
+   "title": "#ngopenk WHEN TWO ALGORITHMS UNITE: CHATTING WITH MISTER ALOY!",
+   "duration": 4325,
+   "channel": "Tirta PengPengPeng",
+   "uploader": "Tirta PengPengPeng",
+   "view_count": 3480772,
+   "live_status": null,
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/hev5j-iFmwo/hq720.jpg?sqp=-oaymwEcCOgCEMoBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLBEF3Nq9-jCdv-m8F3ulBtUl9pfHQ",
+     "height": 202,
+     "width": 360
+    },
+    {
+     "url": "https://i.ytimg.com/vi/hev5j-iFmwo/hq720.jpg?sqp=-oaymwEcCNAFEJQDSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLDvctNRCusyugpx9e0gNvC1tEDMAA",
+     "height": 404,
+     "width": 720
+    }
+   ]
+  },
+  {
+   "_type": "url",
+   "ie_key": "Youtube",
+   "id": "WfZRl_BMIl0",
+   "url": "https://www.youtube.com/watch?v=WfZRl_BMIl0",
+   "title": "MALEFICENT VS 25 HATERS - REDCAST",
+   "duration": 2686,
+   "channel": "RedCast",
+   "uploader": "RedCast",
+   "view_count": 2466786,
+   "live_status": null,
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/WfZRl_BMIl0/hq720.jpg?sqp=-oaymwEcCOgCEMoBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLANROF_jLwP2jaGToVSv6kgizhDCw",
+     "height": 202,
+     "width": 360
+    },
+    {
+     "url": "https://i.ytimg.com/vi/WfZRl_BMIl0/hq720.jpg?sqp=-oaymwEcCNAFEJQDSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLC83DRH5CLZqnUrQxLN2XSUcDynKw",
+     "height": 404,
+     "width": 720
+    }
+   ]
+  },
+  {
+   "_type": "url",
+   "ie_key": "Youtube",
+   "id": "z3Zxh9IjnZc",
+   "url": "https://www.youtube.com/watch?v=z3Zxh9IjnZc",
+   "title": "Rinku Singh unfollows Virat Kohli, MS Dhoni & SRK on Instagram after they didn't attend his wedding?",
+   "duration": 511,
+   "channel": "NewsBook",
+   "uploader": "NewsBook",
+   "view_count": 2842697,
+   "live_status": null,
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/z3Zxh9IjnZc/hq720.jpg?sqp=-oaymwEcCOgCEMoBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLAiYYgPA-c6QkI6wA_DrqVEeddyiA",
+     "height": 202,
+     "width": 360
+    },
+    {
+     "url": "https://i.ytimg.com/vi/z3Zxh9IjnZc/hq720.jpg?sqp=-oaymwEcCNAFEJQDSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLBn66Gp-K-xL96Z4AL7TRhK577z8g",
+     "height": 404,
+     "width": 720
+    }
+   ]
+  },
+  {
+   "_type": "url",
+   "ie_key": "Youtube",
+   "id": "JAEEk5wVynk",
+   "url": "https://www.youtube.com/watch?v=JAEEk5wVynk",
+   "title": "PMGC 2026 | GRAND FINALS DAY 1 - WATCHPARTY WITH SNAX",
+   "duration": 20517,
+   "channel": "Snax Gaming",
+   "uploader": "Snax Gaming",
+   "view_count": 6107341,
+   "live_status": "was_live",
+   "thumbnails": [
+    {
+     "url": "https://i.ytimg.com/vi/JAEEk5wVynk/hq720.jpg?sqp=-oaymwEcCOgCEMoBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLB-qKqdqBipdyTgGhMwEuFCa82-hw",
+     "height": 202,
+     "width": 360
+    },
+    {
+     "url": "https://i.ytimg.com/vi/JAEEk5wVynk/hq720.jpg?sqp=-oaymwEcCNAFEJQDSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLBIZcmOrXo0VGuyv0Hg8WAC10u-jQ",
+     "height": 404,
+     "width": 720
+    }
+   ]
+  }
+ ]
+}

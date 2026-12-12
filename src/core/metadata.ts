@@ -1,4 +1,5 @@
 // Metadata via `yt-dlp -J` (§6.2 metadata.ts, FR-4).
+import { cleanTopic, parseSearch, searchArgs, TRENDING_PERIODS, type TrendingPage, type TrendingPeriod } from './discover';
 import { AppError, classifyYtDlpError } from './errors';
 import { run } from './proc';
 import type { Chapter, HeatBucket } from './types';
@@ -100,4 +101,21 @@ export async function fetchInfo(ytdlp: string, url: string, maxRes: number, sign
   }
   if (r.code !== 0 || !r.stdout.trim()) throw classifyYtDlpError(r.stderr, 'metadata');
   return parseInfo(r.stdout, maxRes);
+}
+
+/** One page of trending videos (FR-48): yt-dlp reads the search page; nothing is downloaded. */
+export async function fetchTrending(ytdlp: string, topic: string, period: TrendingPeriod, page: number, signal?: AbortSignal): Promise<TrendingPage> {
+  const t = cleanTopic(topic);
+  if (!t) throw new AppError('INVALID_URL', 'Type a topic to search for.');
+  if (!TRENDING_PERIODS.includes(period)) throw new AppError('INVALID_URL', 'Unknown time period.');
+  if (!Number.isInteger(page) || page < 0 || page > 40) throw new AppError('INVALID_URL', 'Invalid page.');
+  let r;
+  try {
+    r = await run(ytdlp, searchArgs(t, period, page), { signal });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw new AppError('MISSING_BINARY', 'yt-dlp was not found.', 'Reinstall the app or put yt-dlp on your PATH.');
+    throw e;
+  }
+  if (r.code !== 0 || !r.stdout.trim()) throw classifyYtDlpError(r.stderr, 'metadata');
+  return parseSearch(r.stdout);
 }

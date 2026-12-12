@@ -1,6 +1,6 @@
 # SPEC: Clipping App ("Most Replayed" Highlight Clipper)
 
-**Status:** Draft v0.6
+**Status:** Draft v0.7
 **Last updated:** 2026-12-11
 
 ---
@@ -22,6 +22,7 @@ A desktop app. The user pastes a YouTube URL, and the app makes a **one-minute h
 - Platforms other than YouTube.
 
 ### 1.3 Changes since v0.2
+- **v0.7:** Trending tab: browse the most-viewed recent videos for a topic, load more, and click one to analyze it (§4.13, FR-48..FR-52).
 - **v0.6:** Post to TikTok with the official Content Posting API (Direct Post) and Login Kit (§4.12, FR-41..FR-47). Replaces the "no posting features" rule in §8 and the posting non-goal in §1.2.
 - **v0.5:** Vertical 9:16 export written out in full (§4.11, FR-37..FR-40). The blurred background in blur-fill mode is now darkened so the video and captions stand out. The CLI accepts `blur-fill` / `center-crop` as names for the framing modes.
 - **v0.4:** Sentence-aware cuts: cut points snap to the nearest sentence break within ±2s (§4.10, FR-33..FR-36).
@@ -182,6 +183,14 @@ A desktop app. The user pastes a YouTube URL, and the app makes a **one-minute h
 - **FR-46: Posting.** Before uploading, the video is checked against TikTok's limits: duration ≤ the creator's `max_video_post_duration_sec`, each side 360–4096 px, 23–60 fps, ≤ 4 GB. Then `/v2/post/publish/video/init/` (FILE_UPLOAD), and the file is uploaded with `PUT` in 10 MB chunks (`count = floor(size / 10 MB)`; the last chunk takes the leftover; files ≤ 10 MB go whole), in order, with `Content-Range`; 5xx responses are retried twice. The upload can be cancelled. Then `/v2/post/publish/status/fetch/` is polled every 15 s (TikTok allows 6 requests a minute per token) for up to 10 minutes. The panel shows Checking → Uploading n% → Processing → Posted, or TikTok's error in plain language.
 - **FR-47: Scope.** Only files exported in the current session can be previewed or posted; the main process checks every path. One post at a time. Posting is not available from the CLI (safeStorage only exists inside Electron) or in batch mode.
 
+
+### 4.13 Trending Tab
+- **FR-48: What "trending" means.** YouTube removed its Trending page in 2025. The tab shows the **most-viewed videos uploaded today / this week / this month** for a topic, from YouTube's search page with the filter "videos only, sorted by view count". The filter value (`sp=`) is built from its parts in `searchFilter()` (sort = 3, upload date = 2/3/4, type = 1); "this week" = `CAMSBAgDEAE`.
+- **FR-49: Fetching.** `yt-dlp -J --flat-playlist --no-warnings --playlist-items <a>-<b> -- <search URL>` reads one page of 12 results without downloading anything (about 4–5 s). The topic is placed only inside the URL (URL-encoded, after `--`), cleaned (spaces collapsed, max 40 characters), and the period and page number are validated in the main process (NFR-6). A new request cancels the one in flight. Searches are separate from the job queue.
+- **FR-50: What's shown.** Each video: thumbnail (always `https://i.ytimg.com/vi/<id>/mqdefault.jpg`, built from the validated ID), title, channel, length, view count, and a "Past live" label for finished streams. Left out: entries without a valid 11-character video ID (shelf links, channels, playlists), `/shorts/` links, streams that are live, upcoming or still processing, and videos under 60 s. Topic buttons come from settings (`trendingTopics`, default Podcast, Gaming, Sports, News, Music, Comedy, Tech; up to 12, no duplicates; editable in Settings). A search box searches any topic. The last topic and period are remembered.
+- **FR-51: More and picking.** **More** loads the next 12 (items 13–24, …) and adds only videos not already shown, since YouTube's pages overlap. When yt-dlp returns fewer than 12 entries there is nothing more. Clicking a video switches to the Single tab, fills in its URL and starts Analyze (FR-3 validation applies). The Trending list stays loaded when switching tabs.
+- **FR-52: Limits.** Results depend on YouTube's search page and the user's region; when YouTube changes it, updating yt-dlp (NFR-4) fixes it. Trending videos may lack "Most replayed" data; the normal fallback chain (§5.3) applies. Clips of other people's videos are for personal use (§8).
+
 ---
 
 ## 5. Segment Selection Algorithm
@@ -254,6 +263,7 @@ The UI always shows which method was used ("Based on: Most Replayed" / "Chapters
 - **`jobs.ts`**: one active job at a time in v1. Tracks state, temp dir, and cancellation.
 - **`transcribe.ts`**: runs ffmpeg (audio → 16 kHz WAV) and whisper-cli for each piece, with progress and cancel (FR-25, FR-26).
 - **`selector.ts`** also holds `snapWindows`, `cutPoints` and `snapToSentences` (§4.10), all pure.
+- **`discover.ts`**: pure. Trending search URL/filter, yt-dlp arguments, parsing and filtering flat results, merging pages (FR-48..FR-51). `fetchTrending` (in `metadata.ts`) runs yt-dlp.
 - **`tiktok.ts`**: pure. Login link, chunk plan, post body, form checks, consent text, error messages (FR-41..FR-46).
 - **`tiktokApi.ts`**: TikTok network calls, the loopback login (FR-44) and `postVideo` (FR-46). `fetch` and the browser opener are injectable for tests.
 - **`tiktokTokens.ts`**: encrypted token file and access-token refresh (FR-44). The encryptor (safeStorage) is injected.
@@ -338,6 +348,8 @@ interface ExportOptions {
 | Vertical export (e2e, no network) | A test pattern with speech is rendered in each shape with captions (landscape original, blur-fill, center-crop, 720p crop, a 9:16 source in original and vertical). Check frame size, and that the caption pixels are inside the expected band (none under the platform UI). |
 | TikTok (pure) | Login link parameters, hex PKCE challenge, token parsing, chunk plans (tiny, <10 MB, leftover, 4 GB ≤ 1000 chunks), form checks (no default privacy, unaudited = only SELF_ONLY, caption length, commercial rules, video limits), consent text, error messages. |
 | TikTok (flow, no network) | A fake TikTok server on 127.0.0.1 (`tests/fakeTikTok.ts`) checks PKCE, state, single-use codes, refresh rotation, Bearer tokens, init body, chunk order and `Content-Range`. Tests: login through the local callback; forged state ignored; denied login; timeout; 25 MB post in two chunks with progress; unaudited public post → "set to private" message; FAILED status; wrong secret; cancel mid-upload. Token store: never plain text, no fallback without encryption, single refresh for concurrent calls, rotation saved. Running the app from source with `TIKTOK_DEV_API_BASE` points it at the fake server for manual testing (ignored in installed builds). |
+| Trending (pure) | The filter value matches YouTube's ("CAMSBAgDEAE") and only the upload-date byte changes per period; topic encoded inside the URL after `--`; page ranges; a real saved flat result (shelf link dropped, fields read, past live marked); filtering of Shorts, live/upcoming, channels, playlists; merging overlapping pages; view counts; settings validation. |
+| Trending (e2e) | Live search: page 1 and More return new, long-enough videos; today/month filters work; a picked video analyzes. |
 | End-to-end | A small fixed list of public, long-lived test videos. Check output length is within ±1s of the planned total and the file plays. |
 | Output folder | Each export mode writes the expected files; an existing subfolder gets a suffix and nothing is overwritten; a read-only folder and a full disk show errors before download starts. |
 | Download modes | Sections and full mode produce clips with the same timing (±1 frame). |

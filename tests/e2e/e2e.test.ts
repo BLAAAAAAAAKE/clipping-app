@@ -99,3 +99,34 @@ describe.skipIf(!E2E)('end-to-end', { timeout: 600_000 }, () => {
     expect(readdirSync(dir)).toEqual([]);
   });
 });
+
+// Trending tab (FR-48..FR-52): the live YouTube search still parses. Results change daily, so only
+// the shape is checked, not specific videos.
+describe.skipIf(!E2E)('trending search (live)', { timeout: 120_000 }, () => {
+  it('page 1 and "More" return real, long-enough videos, with new ones on page 2', async () => {
+    const { fetchTrending } = await import('../../src/core/metadata');
+    const { mergePages } = await import('../../src/core/discover');
+    const p1 = await fetchTrending(bins().ytdlp, 'podcast', 'week', 0);
+    expect(p1.videos.length).toBeGreaterThanOrEqual(6);
+    expect(p1.hasMore).toBe(true);
+    for (const v of p1.videos) {
+      expect(v.id).toMatch(/^[A-Za-z0-9_-]{11}$/);
+      if (v.duration !== null) expect(v.duration).toBeGreaterThanOrEqual(60);
+    }
+    const p2 = await fetchTrending(bins().ytdlp, 'podcast', 'week', 1);
+    expect(mergePages(p1.videos, p2.videos).length).toBeGreaterThan(p1.videos.length);
+  });
+
+  it.each(['today', 'month'] as const)('the "%s" filter returns videos too', async (period) => {
+    const { fetchTrending } = await import('../../src/core/metadata');
+    expect((await fetchTrending(bins().ytdlp, 'news', period, 0)).videos.length).toBeGreaterThan(0);
+  });
+
+  it('a picked trending video analyzes like a pasted link', async () => {
+    const { fetchTrending } = await import('../../src/core/metadata');
+    const [first] = (await fetchTrending(bins().ytdlp, 'podcast', 'week', 0)).videos;
+    const a = await new JobManager().run('analyze', (job) => analyze(bins(), first.url, job, { maxResolution: 720 }, noop));
+    expect(a.videoId).toBe(first.id);
+    expect(a.duration).toBeGreaterThan(0);
+  });
+});

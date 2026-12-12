@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { DEFAULT_TOPICS, normalizeTopics } from '../../core/discover';
 import { RESOLUTION_CHOICES, TARGET_CHOICES } from '../../core/types';
 import type { Aspect, CaptionPosition, CaptionSize, DownloadMode, ExportMode, Reframe, Settings } from '../../core/types';
 import type { BinaryStatus, TikTokStatus } from '../../shared/api';
@@ -40,6 +41,8 @@ export function SettingsDialog({ settings, onSave, onClose }: SettingsProps) {
   const [updating, setUpdating] = useState(false);
   const [updateMsg, setUpdateMsg] = useState<string | null>(null);
   const [tiktok, setTiktok] = useState<TikTokStatus | null>(null);
+  // Edited as one comma-separated line; turned into the list (trimmed, no duplicates) on every change.
+  const [topicsText, setTopicsText] = useState(settings.trendingTopics.join(', '));
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setS((p) => ({ ...p, [k]: v }));
 
   useEffect(() => {
@@ -171,6 +174,18 @@ export function SettingsDialog({ settings, onSave, onClose }: SettingsProps) {
             <input type="checkbox" checked={s.keepSource} onChange={(e) => set('keepSource', e.target.checked)} /> Keep the full video
             (full-video mode only)
           </label>
+
+          <label>Trending topics</label>
+          <div>
+            <input
+              type="text" value={topicsText} style={{ width: '100%', boxSizing: 'border-box' }}
+              onChange={(e) => {
+                setTopicsText(e.target.value);
+                setS((cur) => ({ ...cur, trendingTopics: normalizeTopics(e.target.value.split(','), DEFAULT_TOPICS) }));
+              }}
+            />
+            <div className="muted small">Buttons on the Trending tab, separated by commas (up to 12). Leave empty for the defaults.</div>
+          </div>
         </div>
 
         <h3>Tools</h3>

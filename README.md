@@ -67,6 +67,15 @@ Pick **Single** or **Batch** at the top.
    (*Combined*, *Individual clips* or *Both*). Then click **Create Clip**. You can cancel at any stage.
 4. When it finishes, the app lists the files it made, with **Open** and **Show in folder** buttons.
 
+### Trending
+
+The **Trending** tab shows the most-viewed videos uploaded **today, this week or this month** for a topic
+(YouTube removed its own Trending page in 2025, so this is the closest match). Pick a topic button (Podcast,
+Gaming, Sports, News, Music, Comedy, Tech; change them in Settings) or search any topic. Each load takes a few
+seconds; **More** adds the next 12. Click a video to open it in the Single tab and analyze it. Shorts and live
+streams are left out. These are other people's videos: clips are for personal use, and don't post them
+without the creator's permission.
+
 ### Batch
 
 Paste a list of URLs (one per line). The app shows how many are ready and skips duplicates and anything that

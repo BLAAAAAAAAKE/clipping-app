@@ -13,6 +13,7 @@ import BatchView from './BatchView';
 import HeatmapEditor from './HeatmapEditor';
 import OutputOptions, { type OutputState } from './OutputOptions';
 import TikTokPanel from './TikTokPanel';
+import TrendingView from './TrendingView';
 
 type Phase = 'idle' | 'analyzing' | 'ready' | 'exporting' | 'done';
 
@@ -45,7 +46,9 @@ export default function App() {
     outputDir: '', downloadMode: 'sections', exportMode: 'combined', keepSource: false, crossfadeOn: true, aspect: 'vertical', reframe: 'blur', captions: true, snap: true,
   });
   const patchOutput = useCallback((patch: Partial<OutputState>) => setOutput((o) => ({ ...o, ...patch })), []);
-  const [mode, setMode] = useState<'single' | 'batch'>('single');
+  const [mode, setMode] = useState<'single' | 'batch' | 'trending'>('single');
+  /** The Trending tab stays mounted once opened, so its results survive switching tabs. */
+  const [trendingOpened, setTrendingOpened] = useState(false);
   const [batchBusy, setBatchBusy] = useState(false);
 
   const applySettings = useCallback((s: Settings) => {
@@ -89,10 +92,21 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [phase, selected]);
 
-  async function onAnalyze(e?: React.FormEvent) {
+  function onAnalyze(e?: React.FormEvent) {
     e?.preventDefault();
+    analyzeUrl(url);
+  }
+
+  /** Picked on the Trending tab: switch to Single and analyze it straight away (FR-51). */
+  function onPickTrending(videoUrl: string) {
+    setUrl(videoUrl);
+    setMode('single');
+    analyzeUrl(videoUrl);
+  }
+
+  async function analyzeUrl(input: string) {
     if (!settings) return;
-    const parsed = parseYouTubeUrl(url); // FR-3: validate before any network call
+    const parsed = parseYouTubeUrl(input); // FR-3: validate before any network call
     if (!parsed.ok) {
       setUrlError(parsed.error);
       return;
@@ -184,11 +198,22 @@ export default function App() {
         <div className="segmented mode-toggle" role="tablist" aria-label="Mode">
           <button className={mode === 'single' ? 'on' : ''} disabled={busy || batchBusy} onClick={() => setMode('single')}>Single</button>
           <button className={mode === 'batch' ? 'on' : ''} disabled={busy || batchBusy} onClick={() => setMode('batch')}>Batch</button>
+          <button className={mode === 'trending' ? 'on' : ''} disabled={busy || batchBusy} onClick={() => { setMode('trending'); setTrendingOpened(true); }}>Trending</button>
         </div>
         <button className="ghost" onClick={() => setShowSettings(true)} disabled={busy || batchBusy} title="Settings">
           ⚙ Settings
         </button>
       </header>
+
+      {trendingOpened && settings && (
+        <div hidden={mode !== 'trending'}>
+          <TrendingView
+            settings={settings}
+            onSettingsChange={async (patch) => setSettings(await window.api.updateSettings(patch))}
+            onPick={(v) => onPickTrending(v.url)}
+          />
+        </div>
+      )}
 
       {mode === 'batch' && (
         <BatchView

@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute } from 'node:path';
 import { defaultOutputDir } from './output';
 import { CAPTION_POSITIONS, CAPTION_SIZES } from './captions';
+import { cleanTopic, DEFAULT_TOPICS, normalizeTopics, TRENDING_PERIODS } from './discover';
 import type { Aspect, CaptionPosition, CaptionSize, DownloadMode, ExportMode, Reframe, Settings } from './types';
 export { TARGET_CHOICES, RESOLUTION_CHOICES } from './types';
 
@@ -26,6 +27,9 @@ export function defaultSettings(): Settings {
     snapToSentences: true,
     snapMaxShift: 2,
     acceptedNotice: false,
+    trendingTopics: [...DEFAULT_TOPICS],
+    trendingPeriod: 'week',
+    lastTrendingTopic: DEFAULT_TOPICS[0],
   };
 }
 
@@ -55,6 +59,9 @@ export function normalizeSettings(input: unknown, base: Settings = defaultSettin
     snapToSentences: typeof s.snapToSentences === 'boolean' ? s.snapToSentences : base.snapToSentences,
     snapMaxShift: num(s.snapMaxShift, 0.5, 5, base.snapMaxShift),
     acceptedNotice: typeof s.acceptedNotice === 'boolean' ? s.acceptedNotice : base.acceptedNotice,
+    trendingTopics: normalizeTopics(s.trendingTopics, base.trendingTopics),
+    trendingPeriod: oneOf(s.trendingPeriod, TRENDING_PERIODS, base.trendingPeriod),
+    lastTrendingTopic: cleanTopic(s.lastTrendingTopic) ?? base.lastTrendingTopic,
   };
 }
 

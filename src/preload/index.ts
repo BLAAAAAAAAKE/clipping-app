@@ -20,6 +20,7 @@ const api: ClipApi = {
     ipcRenderer.on('job:progress', listener);
     return () => ipcRenderer.removeListener('job:progress', listener);
   },
+  listTrending: (topic, period, page) => ipcRenderer.invoke('discover:list', topic, period, page),
   tiktokStatus: () => ipcRenderer.invoke('tiktok:status'),
   tiktokConnect: () => ipcRenderer.invoke('tiktok:connect'),
   tiktokCancelConnect: () => ipcRenderer.invoke('tiktok:cancelConnect'),

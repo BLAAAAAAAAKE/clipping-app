@@ -142,6 +142,11 @@ export interface Settings {
   snapToSentences: boolean;
   snapMaxShift: number;
   acceptedNotice: boolean;
+  /** Topic buttons on the Trending tab (FR-50). */
+  trendingTopics: string[];
+  trendingPeriod: 'today' | 'week' | 'month';
+  /** The topic shown when the Trending tab opens. */
+  lastTrendingTopic: string;
 }
 
 export type JobStage = 'fetching' | 'analyzing' | 'downloading' | 'transcribing' | 'processing' | 'done' | 'cancelled' | 'error';

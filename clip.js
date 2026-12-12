@@ -1229,6 +1229,26 @@ function parseBatchInput(text) {
   return { items, invalid, duplicates };
 }
 
+// src/core/discover.ts
+var TRENDING_PERIODS = ["today", "week", "month"];
+var DEFAULT_TOPICS = ["Podcast", "Gaming", "Sports", "News", "Music", "Comedy", "Tech"];
+var MAX_TOPIC_LENGTH = 40;
+function cleanTopic(topic) {
+  if (typeof topic !== "string") return null;
+  const t3 = topic.replace(/\s+/g, " ").trim().slice(0, MAX_TOPIC_LENGTH).trim();
+  return t3 || null;
+}
+function normalizeTopics(v, fallback = DEFAULT_TOPICS) {
+  if (!Array.isArray(v)) return [...fallback];
+  const out = [];
+  for (const t3 of v) {
+    const c = cleanTopic(t3);
+    if (c && !out.some((o) => o.toLowerCase() === c.toLowerCase())) out.push(c);
+    if (out.length === 12) break;
+  }
+  return out.length ? out : [...fallback];
+}
+
 // src/core/metadata.ts
 function estimateSize(formats = [], duration, maxRes) {
   const sizeOf = (f) => f.filesize ?? f.filesize_approx ?? (f.tbr ? f.tbr * 1e3 * duration / 8 : 0);
@@ -1607,7 +1627,10 @@ function defaultSettings() {
     captionPosition: "bottom",
     snapToSentences: true,
     snapMaxShift: 2,
-    acceptedNotice: false
+    acceptedNotice: false,
+    trendingTopics: [...DEFAULT_TOPICS],
+    trendingPeriod: "week",
+    lastTrendingTopic: DEFAULT_TOPICS[0]
   };
 }
 var num = (v, lo, hi, d) => typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
@@ -1632,7 +1655,10 @@ function normalizeSettings(input, base = defaultSettings()) {
     captionPosition: oneOf(s.captionPosition, CAPTION_POSITIONS, base.captionPosition),
     snapToSentences: typeof s.snapToSentences === "boolean" ? s.snapToSentences : base.snapToSentences,
     snapMaxShift: num(s.snapMaxShift, 0.5, 5, base.snapMaxShift),
-    acceptedNotice: typeof s.acceptedNotice === "boolean" ? s.acceptedNotice : base.acceptedNotice
+    acceptedNotice: typeof s.acceptedNotice === "boolean" ? s.acceptedNotice : base.acceptedNotice,
+    trendingTopics: normalizeTopics(s.trendingTopics, base.trendingTopics),
+    trendingPeriod: oneOf(s.trendingPeriod, TRENDING_PERIODS, base.trendingPeriod),
+    lastTrendingTopic: cleanTopic(s.lastTrendingTopic) ?? base.lastTrendingTopic
   };
 }
 var SettingsStore = class {
