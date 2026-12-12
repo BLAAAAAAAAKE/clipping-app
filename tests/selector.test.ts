@@ -273,6 +273,17 @@ describe('snapToSentences', () => {
     expect(snapToSentences([seg(100, 110)], [speech], { ...params, target: 10 })).toEqual([seg(100, 110)]);
   });
 
+  it('when the plan already fills the target, uses clean breaks in the shorter direction instead of giving up', () => {
+    // Regression (found running the real app): auto plans fill the target exactly, so every outward
+    // snap went over budget and was undone — snapping did nothing. Now segment A ends at the earlier
+    // break ("bye.") so segment B can still end cleanly a little later.
+    const a = T([17.5, 18, 'bye.'], [18.8, 20.3, 'you.'], [21.5, 22, 'Next']); // A's end: 18.3 (inward) or 20.6 (outward, nearer)
+    const b = T([49, 51, 'end.'], [52, 52.2, 'x']); // B's end: 51.3 (outward only)
+    const out = snapToSentences([seg(10, 20), seg(40, 50)], [a, b], { ...params, target: 20 });
+    expect(out).toEqual([seg(10, 18.3), seg(40, 51.3)]);
+    expect(totalLength(out)).toBeLessThanOrEqual(20);
+  });
+
   it('allows an over-target edit to stay as long as it was, but not grow', () => {
     const out = snapToSentences([seg(100, 110)], [speech], { ...params, target: 5 });
     expect(totalLength(out)).toBeLessThanOrEqual(10);

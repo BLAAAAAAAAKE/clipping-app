@@ -320,8 +320,12 @@ export interface SnapParams {
  * - A cut at the very start or end of the video stays put (that's already a natural edge).
  * - If no break is close enough, that cut stays put.
  * - A segment is never made shorter than minSeg (or its original length, if that was shorter).
- * - The total stays ≤ max(target, original total); if snapping overshoots, the moves that added
- *   the most time are undone first. (The original can exceed the target if the user made it so.)
+ * - The total stays ≤ max(target, original total). (The original can exceed the target if the
+ *   user made it so.) Auto-picked plans usually fill the target exactly, so any snap that makes a
+ *   segment longer has to be paid for. When over budget:
+ *     1. first, a cut that moved outward switches to the nearest break in the *shorter* direction,
+ *        if there is one — the cut stays clean and the highlight gets a little shorter;
+ *     2. only then are outward moves undone, the ones that added the most time first.
  * - Segments keep their order and never overlap (each stays inside its own window).
  */
 export function snapToSentences(segments: Segment[], transcripts: Transcript[], p: SnapParams): Segment[] {
@@ -329,14 +333,29 @@ export function snapToSentences(segments: Segment[], transcripts: Transcript[], 
   const out = segments.map((s) => ({ ...s }));
   const floorLen = (i: number) => Math.min(p.minSeg, segments[i].end - segments[i].start);
 
+  /** One cut point, with the break it would use if it had to make its segment shorter. */
+  interface Edge {
+    i: number;
+    side: 'start' | 'end';
+    inward: number | null;
+  }
+  const edges: Edge[] = [];
+
   segments.forEach((s, i) => {
     const t = transcripts[i];
     if (!t) return;
     const win = windows[i];
     const { starts, ends } = cutPoints(t, win, p.duration);
     // A cut moves at most maxShift either way (and stays inside its window).
-    const start = s.start <= EPS ? null : nearest(starts, s.start, Math.max(win.start, s.start - p.maxShift), Math.min(win.end, s.start + p.maxShift));
-    const end = s.end >= p.duration - EPS ? null : nearest(ends, s.end, Math.max(win.start, s.end - p.maxShift), Math.min(win.end, s.end + p.maxShift));
+    const sLo = Math.max(win.start, s.start - p.maxShift);
+    const sHi = Math.min(win.end, s.start + p.maxShift);
+    const eLo = Math.max(win.start, s.end - p.maxShift);
+    const eHi = Math.min(win.end, s.end + p.maxShift);
+    const start = s.start <= EPS ? null : nearest(starts, s.start, sLo, sHi);
+    const end = s.end >= p.duration - EPS ? null : nearest(ends, s.end, eLo, eHi);
+    // "Inward" = the nearest break that makes the segment shorter: a later start, an earlier end.
+    if (start !== null) edges.push({ i, side: 'start', inward: nearest(starts.filter((x) => x > s.start + EPS), s.start, sLo, sHi) });
+    if (end !== null) edges.push({ i, side: 'end', inward: nearest(ends.filter((x) => x < s.end - EPS), s.end, eLo, eHi) });
     const ns = start ?? s.start;
     const ne = end ?? s.end;
     if (ne - ns >= floorLen(i) - EPS) {
@@ -349,18 +368,27 @@ export function snapToSentences(segments: Segment[], transcripts: Transcript[], 
     }
   });
 
-  // Keep the total within budget: undo the snaps that added the most time first.
+  // Keep the total within budget.
   const limit = Math.max(p.target, totalLength(segments));
-  const moves = out.flatMap((s, i) => [
-    { i, edge: 'start' as const, growth: segments[i].start - s.start },
-    { i, edge: 'end' as const, growth: s.end - segments[i].end },
-  ]);
-  moves.sort((a, b) => b.growth - a.growth);
-  for (const m of moves) {
-    if (totalLength(out) <= limit + EPS || m.growth <= EPS) break;
-    out[m.i][m.edge] = segments[m.i][m.edge];
+  const growth = (e: Edge) => (e.side === 'start' ? segments[e.i].start - out[e.i].start : out[e.i].end - segments[e.i].end);
+  const lengthIf = (e: Edge, v: number) => (e.side === 'start' ? out[e.i].end - v : v - out[e.i].start);
+  while (totalLength(out) > limit + EPS) {
+    const growing = edges.filter((e) => growth(e) > EPS);
+    if (growing.length === 0) break;
+    // 1. Prefer switching an outward cut to its inward break (biggest saving first).
+    const switchable = growing.filter((e) => e.inward !== null && lengthIf(e, e.inward) >= floorLen(e.i) - EPS);
+    if (switchable.length) {
+      const saving = (e: Edge) => growth(e) + Math.abs(e.inward! - segments[e.i][e.side]);
+      const e = switchable.reduce((a, b) => (saving(b) > saving(a) ? b : a));
+      out[e.i][e.side] = e.inward!;
+      e.inward = null;
+      continue;
+    }
+    // 2. Otherwise undo the outward move that added the most time.
+    const e = growing.reduce((a, b) => (growth(b) > growth(a) ? b : a));
+    out[e.i][e.side] = segments[e.i][e.side];
     // Undoing one edge can leave the segment too short if the other edge moved inward.
-    if (out[m.i].end - out[m.i].start < floorLen(m.i) - EPS) out[m.i] = { ...segments[m.i] };
+    if (out[e.i].end - out[e.i].start < floorLen(e.i) - EPS) out[e.i] = { ...segments[e.i] };
   }
   return out.map((s) => ({ start: round3(s.start), end: round3(s.end), score: s.score }));
 }

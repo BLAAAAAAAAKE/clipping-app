@@ -382,13 +382,20 @@ function snapToSentences(segments, transcripts, p) {
   const windows = snapWindows(segments, p.duration, p.maxShift);
   const out = segments.map((s) => ({ ...s }));
   const floorLen = (i) => Math.min(p.minSeg, segments[i].end - segments[i].start);
+  const edges = [];
   segments.forEach((s, i) => {
     const t3 = transcripts[i];
     if (!t3) return;
     const win = windows[i];
     const { starts, ends } = cutPoints(t3, win, p.duration);
-    const start = s.start <= EPS ? null : nearest(starts, s.start, Math.max(win.start, s.start - p.maxShift), Math.min(win.end, s.start + p.maxShift));
-    const end = s.end >= p.duration - EPS ? null : nearest(ends, s.end, Math.max(win.start, s.end - p.maxShift), Math.min(win.end, s.end + p.maxShift));
+    const sLo = Math.max(win.start, s.start - p.maxShift);
+    const sHi = Math.min(win.end, s.start + p.maxShift);
+    const eLo = Math.max(win.start, s.end - p.maxShift);
+    const eHi = Math.min(win.end, s.end + p.maxShift);
+    const start = s.start <= EPS ? null : nearest(starts, s.start, sLo, sHi);
+    const end = s.end >= p.duration - EPS ? null : nearest(ends, s.end, eLo, eHi);
+    if (start !== null) edges.push({ i, side: "start", inward: nearest(starts.filter((x) => x > s.start + EPS), s.start, sLo, sHi) });
+    if (end !== null) edges.push({ i, side: "end", inward: nearest(ends.filter((x) => x < s.end - EPS), s.end, eLo, eHi) });
     const ns = start ?? s.start;
     const ne = end ?? s.end;
     if (ne - ns >= floorLen(i) - EPS) {
@@ -401,15 +408,22 @@ function snapToSentences(segments, transcripts, p) {
     }
   });
   const limit = Math.max(p.target, totalLength(segments));
-  const moves = out.flatMap((s, i) => [
-    { i, edge: "start", growth: segments[i].start - s.start },
-    { i, edge: "end", growth: s.end - segments[i].end }
-  ]);
-  moves.sort((a, b) => b.growth - a.growth);
-  for (const m of moves) {
-    if (totalLength(out) <= limit + EPS || m.growth <= EPS) break;
-    out[m.i][m.edge] = segments[m.i][m.edge];
-    if (out[m.i].end - out[m.i].start < floorLen(m.i) - EPS) out[m.i] = { ...segments[m.i] };
+  const growth = (e) => e.side === "start" ? segments[e.i].start - out[e.i].start : out[e.i].end - segments[e.i].end;
+  const lengthIf = (e, v) => e.side === "start" ? out[e.i].end - v : v - out[e.i].start;
+  while (totalLength(out) > limit + EPS) {
+    const growing = edges.filter((e2) => growth(e2) > EPS);
+    if (growing.length === 0) break;
+    const switchable = growing.filter((e2) => e2.inward !== null && lengthIf(e2, e2.inward) >= floorLen(e2.i) - EPS);
+    if (switchable.length) {
+      const saving = (e3) => growth(e3) + Math.abs(e3.inward - segments[e3.i][e3.side]);
+      const e2 = switchable.reduce((a, b) => saving(b) > saving(a) ? b : a);
+      out[e2.i][e2.side] = e2.inward;
+      e2.inward = null;
+      continue;
+    }
+    const e = growing.reduce((a, b) => growth(b) > growth(a) ? b : a);
+    out[e.i][e.side] = segments[e.i][e.side];
+    if (out[e.i].end - out[e.i].start < floorLen(e.i) - EPS) out[e.i] = { ...segments[e.i] };
   }
   return out.map((s) => ({ start: round3(s.start), end: round3(s.end), score: s.score }));
 }

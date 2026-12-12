@@ -143,7 +143,9 @@ A desktop app. The user pastes a YouTube URL, and the app makes a **one-minute h
   - at a window edge, only if there are at least 0.3s of silence there, since whisper can't hear past the edge and tends to add a "." there. The video's own start and end don't need the silence.
   A clip starts 0.15s before the break's first word and ends 0.3s after its last word, but never more than halfway into the silence.
 - **FR-36:** `snapToSentences(segments, transcripts, {maxShift, target, minSeg, duration})` in `selector.ts` is a pure function.
-  - The total stays ≤ max(target, original total). If snapping overshoots, the moves that added the most time are undone first.
+  - The total stays ≤ max(target, original total). Auto-picked plans usually fill the target exactly, so if snapping overshoots:
+    1. a cut that moved outward first switches to the nearest break in the shorter direction (within the max shift), if one exists. The cut stays clean and the highlight gets slightly shorter (still ≥ 90% of the target in practice, FR-6);
+    2. only then are outward moves undone, the ones that added the most time first.
   - No segment becomes shorter than min(minSeg, its original length).
   - Order is preserved.
   - Moved segments are returned in `ExportResult.snapped` and listed on the Done screen and in the CLI as "before → after".
