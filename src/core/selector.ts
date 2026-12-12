@@ -1,5 +1,5 @@
 // Segment selection (SPEC §5). Pure functions, no I/O — safe for the renderer and unit tests.
-import type { HeatBucket, Segment, SelectorOptions } from './types';
+import type { HeatBucket, Segment, SelectorOptions, SnapOptions, Transcript } from './types';
 
 export const DEFAULT_SELECTOR: Required<SelectorOptions> = {
   target: 60,
@@ -215,4 +215,152 @@ function growToTarget(segs: Segment[], duration: number, target: number): Segmen
     }
   }
   return mergeSegments(sorted, 0);
+}
+
+// =============================================================================================
+// Sentence-aware cuts (FR-33..FR-36). Pure, like the rest of this file.
+//
+// The heatmap knows *when* people rewatched, not *what was said*, so picked segments often start
+// or end mid-sentence. Snapping moves each cut to the nearest sentence break found in the
+// transcript, but never further than `maxShift` seconds.
+//
+// Each segment gets a "window": its range widened by maxShift (plus a little room for the lead-in
+// and tail below), but never past the midpoint to its neighbours or outside the video. The export
+// downloads and transcribes exactly these windows, and a snapped cut always stays inside its own
+// window. So snapped segments can never overlap, and never need video that wasn't downloaded.
+// =============================================================================================
+
+/** Start a clip this much before the first word, so its first syllable isn't clipped (s). */
+export const SNAP_LEAD = 0.15;
+/** End a clip this much after the last word, so the word can finish (s). */
+export const SNAP_TAIL = 0.3;
+/** A silence at least this long between words also counts as a break (s). */
+export const SNAP_PAUSE = 0.5;
+/** At a window's edge we can't see the neighbouring word, so require this much silence (s). */
+const EDGE_SILENCE = 0.3;
+const SENTENCE_END = /[.?!]["')\]]*$/;
+
+export const DEFAULT_SNAP: SnapOptions = { enabled: true, maxShift: 2 };
+
+/** Validate untrusted input (IPC) into SnapOptions. Missing → snapping off. */
+export function normalizeSnapOptions(input: unknown): SnapOptions {
+  const o = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const shift = typeof o.maxShift === 'number' && Number.isFinite(o.maxShift) ? Math.min(5, Math.max(0.5, o.maxShift)) : DEFAULT_SNAP.maxShift;
+  return { enabled: o.enabled === true, maxShift: shift };
+}
+
+export interface Range {
+  start: number;
+  end: number;
+}
+
+/** The time range around each segment that snapping may use (and that the export downloads). */
+export function snapWindows(segments: Range[], duration: number, maxShift: number): Range[] {
+  return segments.map((s, i) => {
+    const lo = i > 0 ? (segments[i - 1].end + s.start) / 2 : 0;
+    const hi = i < segments.length - 1 ? (s.end + segments[i + 1].start) / 2 : duration;
+    return {
+      start: round3(Math.max(lo, s.start - maxShift - SNAP_LEAD)),
+      end: round3(Math.min(hi, s.end + maxShift + SNAP_TAIL)),
+    };
+  });
+}
+
+/**
+ * Where a clip may cleanly start or end inside one window, from that window's transcript.
+ * A break is after a word ending in . ? ! or a pause of SNAP_PAUSE or more. The cut sits a little
+ * before the next word (SNAP_LEAD) or after the last one (SNAP_TAIL), but never more than halfway
+ * into the silence, so it can't catch the neighbouring word.
+ */
+export function cutPoints(transcript: Transcript, win: Range, duration = Infinity): { starts: number[]; ends: number[] } {
+  // A window edge that is also the video's start/end hides nothing, so the edge rule doesn't apply.
+  const openStart = win.start > EPS;
+  const openEnd = win.end < duration - EPS;
+  const words = transcript.segments.flatMap((s) => s.words).filter((w) => w.end > win.start && w.start < win.end);
+  words.sort((a, b) => a.start - b.start);
+  const starts: number[] = [];
+  const ends: number[] = [];
+  words.forEach((w, k) => {
+    const prev = words[k - 1];
+    const next = words[k + 1];
+    // whisper can't hear past the window's edge and tends to add a "." there, so at the edges
+    // only real silence counts.
+    const gapBefore = prev ? w.start - prev.end : w.start - win.start;
+    if (prev ? SENTENCE_END.test(prev.text) || gapBefore >= SNAP_PAUSE : !openStart || gapBefore >= EDGE_SILENCE) {
+      starts.push(round3(Math.max(win.start, w.start - Math.min(SNAP_LEAD, Math.max(0, gapBefore) / 2))));
+    }
+    const gapAfter = next ? next.start - w.end : win.end - w.end;
+    if (next ? SENTENCE_END.test(w.text) || gapAfter >= SNAP_PAUSE : !openEnd || gapAfter >= EDGE_SILENCE) {
+      ends.push(round3(Math.min(win.end, w.end + Math.min(SNAP_TAIL, Math.max(0, gapAfter) / 2))));
+    }
+  });
+  return { starts, ends };
+}
+
+const nearest = (points: number[], to: number, lo: number, hi: number): number | null => {
+  let best: number | null = null;
+  for (const p of points) if (p >= lo - EPS && p <= hi + EPS && (best === null || Math.abs(p - to) < Math.abs(best - to))) best = p;
+  return best;
+};
+
+export interface SnapParams {
+  maxShift: number;
+  /** The highlight's target length. Snapping never pushes the total above it. */
+  target: number;
+  /** Shortest segment allowed. */
+  minSeg: number;
+  duration: number;
+}
+
+/**
+ * Move each segment's start/end to the nearest sentence break within ±maxShift.
+ * `transcripts[i]` is the transcript of segment i's window (see snapWindows).
+ *
+ * Rules:
+ * - A cut at the very start or end of the video stays put (that's already a natural edge).
+ * - If no break is close enough, that cut stays put.
+ * - A segment is never made shorter than minSeg (or its original length, if that was shorter).
+ * - The total stays ≤ max(target, original total); if snapping overshoots, the moves that added
+ *   the most time are undone first. (The original can exceed the target if the user made it so.)
+ * - Segments keep their order and never overlap (each stays inside its own window).
+ */
+export function snapToSentences(segments: Segment[], transcripts: Transcript[], p: SnapParams): Segment[] {
+  const windows = snapWindows(segments, p.duration, p.maxShift);
+  const out = segments.map((s) => ({ ...s }));
+  const floorLen = (i: number) => Math.min(p.minSeg, segments[i].end - segments[i].start);
+
+  segments.forEach((s, i) => {
+    const t = transcripts[i];
+    if (!t) return;
+    const win = windows[i];
+    const { starts, ends } = cutPoints(t, win, p.duration);
+    // A cut moves at most maxShift either way (and stays inside its window).
+    const start = s.start <= EPS ? null : nearest(starts, s.start, Math.max(win.start, s.start - p.maxShift), Math.min(win.end, s.start + p.maxShift));
+    const end = s.end >= p.duration - EPS ? null : nearest(ends, s.end, Math.max(win.start, s.end - p.maxShift), Math.min(win.end, s.end + p.maxShift));
+    const ns = start ?? s.start;
+    const ne = end ?? s.end;
+    if (ne - ns >= floorLen(i) - EPS) {
+      out[i].start = ns;
+      out[i].end = ne;
+    } else if (start !== null && s.end - start >= floorLen(i) - EPS) {
+      out[i].start = start; // only the start fits
+    } else if (end !== null && end - s.start >= floorLen(i) - EPS) {
+      out[i].end = end; // only the end fits
+    }
+  });
+
+  // Keep the total within budget: undo the snaps that added the most time first.
+  const limit = Math.max(p.target, totalLength(segments));
+  const moves = out.flatMap((s, i) => [
+    { i, edge: 'start' as const, growth: segments[i].start - s.start },
+    { i, edge: 'end' as const, growth: s.end - segments[i].end },
+  ]);
+  moves.sort((a, b) => b.growth - a.growth);
+  for (const m of moves) {
+    if (totalLength(out) <= limit + EPS || m.growth <= EPS) break;
+    out[m.i][m.edge] = segments[m.i][m.edge];
+    // Undoing one edge can leave the segment too short if the other edge moved inward.
+    if (out[m.i].end - out[m.i].start < floorLen(m.i) - EPS) out[m.i] = { ...segments[m.i] };
+  }
+  return out.map((s) => ({ start: round3(s.start), end: round3(s.end), score: s.score }));
 }

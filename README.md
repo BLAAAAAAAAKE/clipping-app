@@ -43,6 +43,8 @@ node clip.js <url1> <url2> <url3>                            # batch: several UR
 node clip.js --batch urls.txt                                # batch: one URL per line in a file
 node clip.js <url> --no-captions                             # skip auto captions
 node clip.js <url> --caption-size large --caption-pos middle
+node clip.js <url> --no-snap                                 # keep the exact cut points
+node clip.js <url> --snap-shift 3                            # let cuts move up to 3s to find a sentence break
 ```
 
 ## Using the app
@@ -82,6 +84,15 @@ video and the rest of the queue. To fine-tune one video by hand, use Single mode
 
 Vertical files end in `_vertical.mp4`.
 
+### Snap to sentences
+
+The "Most replayed" graph knows *when* people rewatched, not *what was said*, so a picked moment can start or end
+mid-sentence. With **Snap to sentences** on (the default), the app uses the same on-device transcript as the
+captions to nudge each cut to the nearest sentence break. It moves a cut by at most 2 seconds (change this in
+Settings), never pushes the highlight over its target length, and leaves a cut alone if there's no break that close.
+The Done screen lists any cuts it moved. Your segments on the graph show the times from *before* snapping, because
+the speech is only transcribed during export.
+
 ### Captions
 
 Captions are **on by default**. During export the app transcribes the speech in each selected segment with
@@ -118,7 +129,7 @@ Layout:
 
 - `src/core/`: UI-agnostic core shared by the app and the CLI.
   - Pure modules: `selector.ts` (§5 algorithm), `fallback.ts`, `urls.ts`, `names.ts`, `renderer.ts` (ffmpeg args), and
-    `captions.ts` (whisper JSON → timed caption lines → `.ass` file).
+    `captions.ts` (whisper JSON → timed caption lines → `.ass` file). `selector.ts` also does sentence snapping.
   - Modules that do I/O: `metadata.ts`, `downloader.ts`, `audio.ts`, `transcribe.ts` (runs whisper.cpp), `output.ts`, `jobs.ts`, `settings.ts`, and `pipeline.ts`, which runs the whole flow.
 - `src/main/`: Electron main process (IPC, native folder picker). `src/preload/` is the context-isolated bridge.
 - `src/renderer/`: React UI.

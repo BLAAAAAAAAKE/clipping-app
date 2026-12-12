@@ -35,6 +35,8 @@ Options:
       --no-captions           No captions
       --caption-size <small|medium|large>
       --caption-pos <bottom|middle|top>
+      --no-snap               Don't move cuts to sentence breaks
+      --snap-shift <seconds>  Furthest a cut may move (default from settings: 2)
   -b, --batch <file>          Read URLs from a text file (one per line)
       --plan                  Only print the selected segments; don't download
       --ignore-heatmap        Skip replay data (test the fallback chain)
@@ -64,6 +66,9 @@ function parseArgs(argv: string[]) {
       case '--no-captions': o.captions = false; break;
       case '--caption-size': o.captionSize = val(); break;
       case '--caption-pos': o.captionPos = val(); break;
+      case '--snap': o.snap = true; break;
+      case '--no-snap': o.snap = false; break;
+      case '--snap-shift': o.snapShift = val(); break;
       case '-b': case '--batch': o.batch = val(); break;
       case '--keep-source': o.keepSource = true; break;
       case '--no-crossfade': o.noCrossfade = true; break;
@@ -108,6 +113,8 @@ async function main() {
   };
   if (!CAPTION_SIZES.includes(captions.size)) throw new Error('--caption-size must be small, medium or large');
   if (!CAPTION_POSITIONS.includes(captions.position)) throw new Error('--caption-pos must be bottom, middle or top');
+  const snap = { enabled: typeof o.snap === 'boolean' ? o.snap : settings.snapToSentences, maxShift: o.snapShift ? Number(o.snapShift) : settings.snapMaxShift };
+  if (!(snap.maxShift >= 0.5 && snap.maxShift <= 5)) throw new Error('--snap-shift must be between 0.5 and 5 seconds');
   if (!(target > 0)) throw new Error('--target must be a positive number');
 
   const here = typeof __dirname !== 'undefined' ? __dirname : process.cwd();
@@ -161,6 +168,7 @@ async function main() {
             aspect,
             reframe,
             captions,
+            snap,
             options: { outputDir: resolve(String(o.out ?? settings.outputDir)), downloadMode, exportMode, keepSource: !!o.keepSource || settings.keepSource },
           },
           job,
@@ -168,6 +176,9 @@ async function main() {
         ),
       );
       endLine();
+      for (const c of result.snapped ?? []) {
+        console.log(`Snapped segment ${c.index + 1}: ${formatTime(c.before.start, 1)}–${formatTime(c.before.end, 1)} → ${formatTime(c.after.start, 1)}–${formatTime(c.after.end, 1)}`);
+      }
       console.log(`Saved to ${result.folder}`);
       for (const f of result.files) console.log(`  ${f}`);
     } catch (e) {

@@ -1,6 +1,6 @@
 # SPEC: Clipping App ("Most Replayed" Highlight Clipper)
 
-**Status:** Draft v0.3
+**Status:** Draft v0.4
 **Last updated:** 2026-12-11
 
 ---
@@ -22,6 +22,7 @@ A desktop app. The user pastes a YouTube URL, and the app makes a **one-minute h
 - Platforms other than YouTube.
 
 ### 1.3 Changes since v0.2
+- **v0.4:** Sentence-aware cuts: cut points snap to the nearest sentence break within ±2s (§4.10, FR-33..FR-36).
 - **v0.3:** Auto captions with local speech-to-text (§4.8, FR-25..FR-30). Vertical 9:16 export and batch mode,
   which were already built, are now recorded in the spec (§4.9, FR-31..FR-32).
 
@@ -81,12 +82,12 @@ A desktop app. The user pastes a YouTube URL, and the app makes a **one-minute h
 - **FR-13:** Default file name: `<sanitized-title>_highlights_<target>s.mp4`. The output goes to the folder chosen in the picker (FR-20). If none has been chosen yet, the default is the user's Videos/Downloads folder.
 
 ### 4.5 Progress & Errors
-- **FR-14:** Show stage progress: Fetching info → Downloading (n/m segments, %) → Transcribing (n/m, %, only when captions are on) → Processing → Done.
+- **FR-14:** Show stage progress: Fetching info → Downloading (n/m segments, %) → Transcribing (n/m, %, only when captions or sentence snapping are on) → Processing → Done.
 - **FR-15:** The user can cancel at any stage. Temp files are deleted on cancel.
 - **FR-16:** Show readable messages for: invalid URL, private/age-restricted/region-locked video, live stream still in progress, no network, missing binaries, and yt-dlp extraction failure (with a hint to update yt-dlp).
 
 ### 4.6 Settings
-- **FR-17:** Settings: output folder, default target length, max resolution, crossfade on/off, padding seconds (see §5), default download mode, default export mode, keep source video on/off, default shape (§4.9), captions on/off, caption size and caption position (§4.8).
+- **FR-17:** Settings: output folder, default target length, max resolution, crossfade on/off, padding seconds (see §5), default download mode, default export mode, keep source video on/off, default shape (§4.9), captions on/off, caption size and caption position (§4.8), sentence snapping on/off and its max shift (§4.10).
 - **FR-18:** Store settings in a local JSON config file.
 
 ### 4.7 Output Folder & Individual Clips
@@ -133,6 +134,19 @@ A desktop app. The user pastes a YouTube URL, and the app makes a **one-minute h
 ### 4.9 Shape & Batch
 - **FR-31:** Output shape is `original` (source aspect, capped at max resolution) or `vertical` 9:16 (1080×1920, or smaller if max resolution is lower). Vertical framing is `blur` (whole frame over a blurred, cropped copy of itself) or `crop` (centre crop to fill). Vertical files end in `_vertical.mp4`. Default: vertical + blur.
 - **FR-32:** Batch mode takes many URLs (one per line, duplicates and non-video links skipped) and exports each with the automatic segment picks, one after another. A failure doesn't stop the rest; failed items can be retried.
+
+### 4.10 Sentence-Aware Cuts
+- **FR-33:** When **Snap to sentences** is on (default: on, max shift 2s, settable 0.5–5s), each segment's start and end move to the nearest sentence break found in the transcript (FR-26), by at most the max shift. A cut with no break in range stays where it is. A cut at the video's very start or end never moves. It runs during export and needs whisper (FR-30 applies: missing whisper fails before download).
+- **FR-34:** Each segment gets a **window**: its range widened by the max shift, plus 0.15s before and 0.3s after for context, capped at the midpoint to each neighbouring segment and at the video's start and end. The export downloads (sections mode) or reads (full mode) and transcribes exactly these windows. A snapped segment always stays inside its window, so snapped segments never overlap and never need video that wasn't downloaded. With snapping off, window = segment (v0.3 behaviour).
+- **FR-35:** A sentence break is:
+  - after a word ending in `.` `?` `!`, or at a pause of at least 0.5s between words;
+  - at a window edge, only if there are at least 0.3s of silence there, since whisper can't hear past the edge and tends to add a "." there. The video's own start and end don't need the silence.
+  A clip starts 0.15s before the break's first word and ends 0.3s after its last word, but never more than halfway into the silence.
+- **FR-36:** `snapToSentences(segments, transcripts, {maxShift, target, minSeg, duration})` in `selector.ts` is a pure function.
+  - The total stays ≤ max(target, original total). If snapping overshoots, the moves that added the most time are undone first.
+  - No segment becomes shorter than min(minSeg, its original length).
+  - Order is preserved.
+  - Moved segments are returned in `ExportResult.snapped` and listed on the Done screen and in the CLI as "before → after".
 
 ---
 
@@ -205,6 +219,7 @@ The UI always shows which method was used ("Based on: Most Replayed" / "Chapters
 - **`output.ts`**: shows the folder picker, creates the per-video subfolder, resolves name conflicts, and checks permissions and free space.
 - **`jobs.ts`**: one active job at a time in v1. Tracks state, temp dir, and cancellation.
 - **`transcribe.ts`**: runs ffmpeg (audio → 16 kHz WAV) and whisper-cli for each piece, with progress and cancel (FR-25, FR-26).
+- **`selector.ts`** also holds `snapWindows`, `cutPoints` and `snapToSentences` (§4.10), all pure.
 - **`captions.ts`**: pure. Parses whisper JSON, remaps source → output time, builds cues and the `.ass` file (FR-26..FR-29).
 
 ### 6.3 Data Types
@@ -233,6 +248,10 @@ type Word = { start: number; end: number; text: string };
 type TranscriptSegment = { start: number; end: number; text: string; words: Word[] };
 type Transcript = { segments: TranscriptSegment[] };
 interface CaptionOptions { enabled: boolean; size: 'small' | 'medium' | 'large'; position: 'bottom' | 'middle' | 'top' }
+
+// Sentence-aware cuts (§4.10).
+interface SnapOptions { enabled: boolean; maxShift: number }
+interface SnapChange { index: number; before: { start: number; end: number }; after: { start: number; end: number } }
 
 interface ExportOptions {
   outputDir: string;      // chosen via folder picker
@@ -273,6 +292,8 @@ interface ExportOptions {
 | `selector.ts` | Unit tests with synthetic heatmaps: a single peak, flat line, many tiny spikes, peak at the very start or end, video < target, adjacent peaks that should merge. |
 | URL parsing | A table of valid and invalid URLs. |
 | ffmpeg command builder | Snapshot tests of the generated arg arrays, with and without captions. Only safe subtitle file names are accepted. |
+| Sentence snapping (pure) | Synthetic transcripts: snapping outward to breaks; nothing in range; staying within the target (undo the largest additions first); video start/end never move; the minimum length; neighbours never overlap; edge-of-window rules. Plus 300 random cases checking every invariant. |
+| Sentence snapping (e2e) | Real whisper on the spoken fixture: mid-sentence cuts move, by at most 2s, to points that don't cut through any word. YouTube export with captions + snapping: length matches the snapped plan. |
 | Captions (pure) | Parsing a real whisper JSON fixture. Source → output remapping with hard cuts, crossfades and words cut at edges. Cue breaking, `.ass` formatting and escaping, layout for vertical and landscape. |
 | Captions (e2e, no network) | A spoken fixture is cut into two pieces with a crossfade, transcribed with the real whisper, and rendered vertical. Check: words carry source times, output length matches, and caption text is drawn at the cue's time. |
 | End-to-end | A small fixed list of public, long-lived test videos. Check output length is within ±1s of the planned total and the file plays. |

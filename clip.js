@@ -127,8 +127,8 @@ function findWhisper(searchDirs) {
 }
 var missingWhisperError = () => new AppError(
   "MISSING_BINARY",
-  "Captions need whisper.cpp, which was not found.",
-  'Run "npm run fetch-binaries" to download it, or turn captions off.'
+  "Captions and sentence snapping need whisper.cpp, which was not found.",
+  'Run "npm run fetch-binaries" to download it, or turn off Captions and Snap to sentences.'
 );
 var FILE = { ytdlp: "yt-dlp", ffmpeg: "ffmpeg", ffprobe: "ffprobe" };
 var ENV = { ytdlp: "CLIP_YTDLP", ffmpeg: "CLIP_FFMPEG", ffprobe: "CLIP_FFPROBE" };
@@ -330,6 +330,88 @@ function growToTarget(segs, duration, target) {
     }
   }
   return mergeSegments(sorted, 0);
+}
+var SNAP_LEAD = 0.15;
+var SNAP_TAIL = 0.3;
+var SNAP_PAUSE = 0.5;
+var EDGE_SILENCE = 0.3;
+var SENTENCE_END = /[.?!]["')\]]*$/;
+var DEFAULT_SNAP = { enabled: true, maxShift: 2 };
+function normalizeSnapOptions(input) {
+  const o = input && typeof input === "object" ? input : {};
+  const shift = typeof o.maxShift === "number" && Number.isFinite(o.maxShift) ? Math.min(5, Math.max(0.5, o.maxShift)) : DEFAULT_SNAP.maxShift;
+  return { enabled: o.enabled === true, maxShift: shift };
+}
+function snapWindows(segments, duration, maxShift) {
+  return segments.map((s, i) => {
+    const lo = i > 0 ? (segments[i - 1].end + s.start) / 2 : 0;
+    const hi = i < segments.length - 1 ? (s.end + segments[i + 1].start) / 2 : duration;
+    return {
+      start: round3(Math.max(lo, s.start - maxShift - SNAP_LEAD)),
+      end: round3(Math.min(hi, s.end + maxShift + SNAP_TAIL))
+    };
+  });
+}
+function cutPoints(transcript, win, duration = Infinity) {
+  const openStart = win.start > EPS;
+  const openEnd = win.end < duration - EPS;
+  const words = transcript.segments.flatMap((s) => s.words).filter((w) => w.end > win.start && w.start < win.end);
+  words.sort((a, b) => a.start - b.start);
+  const starts = [];
+  const ends = [];
+  words.forEach((w, k) => {
+    const prev = words[k - 1];
+    const next = words[k + 1];
+    const gapBefore = prev ? w.start - prev.end : w.start - win.start;
+    if (prev ? SENTENCE_END.test(prev.text) || gapBefore >= SNAP_PAUSE : !openStart || gapBefore >= EDGE_SILENCE) {
+      starts.push(round3(Math.max(win.start, w.start - Math.min(SNAP_LEAD, Math.max(0, gapBefore) / 2))));
+    }
+    const gapAfter = next ? next.start - w.end : win.end - w.end;
+    if (next ? SENTENCE_END.test(w.text) || gapAfter >= SNAP_PAUSE : !openEnd || gapAfter >= EDGE_SILENCE) {
+      ends.push(round3(Math.min(win.end, w.end + Math.min(SNAP_TAIL, Math.max(0, gapAfter) / 2))));
+    }
+  });
+  return { starts, ends };
+}
+var nearest = (points, to, lo, hi) => {
+  let best = null;
+  for (const p of points) if (p >= lo - EPS && p <= hi + EPS && (best === null || Math.abs(p - to) < Math.abs(best - to))) best = p;
+  return best;
+};
+function snapToSentences(segments, transcripts, p) {
+  const windows = snapWindows(segments, p.duration, p.maxShift);
+  const out = segments.map((s) => ({ ...s }));
+  const floorLen = (i) => Math.min(p.minSeg, segments[i].end - segments[i].start);
+  segments.forEach((s, i) => {
+    const t3 = transcripts[i];
+    if (!t3) return;
+    const win = windows[i];
+    const { starts, ends } = cutPoints(t3, win, p.duration);
+    const start = s.start <= EPS ? null : nearest(starts, s.start, Math.max(win.start, s.start - p.maxShift), Math.min(win.end, s.start + p.maxShift));
+    const end = s.end >= p.duration - EPS ? null : nearest(ends, s.end, Math.max(win.start, s.end - p.maxShift), Math.min(win.end, s.end + p.maxShift));
+    const ns = start ?? s.start;
+    const ne = end ?? s.end;
+    if (ne - ns >= floorLen(i) - EPS) {
+      out[i].start = ns;
+      out[i].end = ne;
+    } else if (start !== null && s.end - start >= floorLen(i) - EPS) {
+      out[i].start = start;
+    } else if (end !== null && end - s.start >= floorLen(i) - EPS) {
+      out[i].end = end;
+    }
+  });
+  const limit = Math.max(p.target, totalLength(segments));
+  const moves = out.flatMap((s, i) => [
+    { i, edge: "start", growth: segments[i].start - s.start },
+    { i, edge: "end", growth: s.end - segments[i].end }
+  ]);
+  moves.sort((a, b) => b.growth - a.growth);
+  for (const m of moves) {
+    if (totalLength(out) <= limit + EPS || m.growth <= EPS) break;
+    out[m.i][m.edge] = segments[m.i][m.edge];
+    if (out[m.i].end - out[m.i].start < floorLen(m.i) - EPS) out[m.i] = { ...segments[m.i] };
+  }
+  return out.map((s) => ({ start: round3(s.start), end: round3(s.end), score: s.score }));
 }
 
 // src/core/fallback.ts
@@ -856,7 +938,7 @@ function remapWords(transcript, pieces, crossfade) {
   });
 }
 var DEFAULT_CUE_OPTIONS = { maxChars: 32, maxDuration: 3, maxGap: 0.8, minDuration: 0.6 };
-var SENTENCE_END = /[.?!]["')\]]*$/;
+var SENTENCE_END2 = /[.?!]["')\]]*$/;
 var CLAUSE_END = /[,;:]$/;
 function buildCues(groups, opts = {}) {
   const o = { ...DEFAULT_CUE_OPTIONS, ...opts };
@@ -871,7 +953,7 @@ function buildCues(groups, opts = {}) {
       if (cur.length) {
         const prev = cur[cur.length - 1];
         const length = cur.reduce((n, x) => n + x.text.length + 1, 0) + w.text.length;
-        if (length > o.maxChars || w.end - cur[0].start > o.maxDuration || w.start - prev.end > o.maxGap || SENTENCE_END.test(prev.text)) flush();
+        if (length > o.maxChars || w.end - cur[0].start > o.maxDuration || w.start - prev.end > o.maxGap || SENTENCE_END2.test(prev.text)) flush();
       }
       cur.push(w);
       if (CLAUSE_END.test(w.text) && cur.reduce((n, x) => n + x.text.length + 1, 0) >= o.maxChars / 2) flush();
@@ -1269,7 +1351,7 @@ async function transcribeOne(ctx, item, name, onPct = () => {
   });
   return parseWhisperJson(json, item.srcStart);
 }
-async function transcribeAll(ctx, items, onProgress = () => {
+async function transcribeEach(ctx, items, onProgress = () => {
 }) {
   const parts = [];
   const total = items.reduce((s, i) => s + i.clip.duration, 0) || 1;
@@ -1288,7 +1370,7 @@ async function transcribeAll(ctx, items, onProgress = () => {
     doneSec += item.clip.duration;
   }
   onProgress(items.length, items.length, 100);
-  return mergeTranscripts(parts);
+  return parts;
 }
 
 // src/core/pipeline.ts
@@ -1360,57 +1442,70 @@ async function exportClip(bins, req, job, progress) {
   const { analysis: a, options: opt } = req;
   const parsed = parseYouTubeUrl(a.url);
   if (!parsed.ok || parsed.videoId !== a.videoId) throw new AppError("INVALID_URL", "Invalid video URL.");
-  const segments = normalizeSegments(req.segments, a.duration);
-  if (segments.length === 0) throw new AppError("PROCESSING_FAILED", "No segments selected.", "Add at least one segment on the graph.");
+  const requested = normalizeSegments(req.segments, a.duration);
+  if (requested.length === 0) throw new AppError("PROCESSING_FAILED", "No segments selected.", "Add at least one segment on the graph.");
   const downloadMode = opt.downloadMode;
   const keepSource = downloadMode === "full" && opt.keepSource;
   const captions = normalizeCaptionOptions(req.captions);
+  const snap = normalizeSnapOptions(req.snap);
+  const needSpeech = captions.enabled || snap.enabled;
   const signal = job.signal;
   const check = () => {
     if (signal.aborted) throw cancelledError();
   };
-  if (captions.enabled && !bins.whisper) throw missingWhisperError();
+  if (needSpeech && !bins.whisper) throw missingWhisperError();
+  const windows = snap.enabled ? snapWindows(requested, a.duration, snap.maxShift) : requested.map((s) => ({ start: s.start, end: s.end }));
   progress({ stage: "fetching", message: "Checking output folder\u2026" });
   await (0, import_promises4.mkdir)(opt.outputDir, { recursive: true }).catch(() => void 0);
   await preflight(
     opt.outputDir,
     job.tmpDir,
-    estimateSpace({ fullSize: a.estimatedSize, duration: a.duration, segments, downloadMode, exportMode: opt.exportMode, keepSource })
+    estimateSpace({ fullSize: a.estimatedSize, duration: a.duration, segments: windows.map((w) => ({ ...w, score: 0 })), downloadMode, exportMode: opt.exportMode, keepSource })
   );
   const ctx = { ytdlp: bins.ytdlp, ffmpeg: bins.ffmpeg, url: parsed.url, tmpDir: job.tmpDir, maxRes: req.maxResolution, signal };
-  let inputs;
+  let windowInputs;
   let fullFile = null;
   if (downloadMode === "sections") {
     const files2 = await downloadSections(
       ctx,
-      segments,
+      windows.map((w) => ({ ...w, score: 0 })),
       (done, total, pct) => progress({ stage: "downloading", message: `Downloading segments (${done}/${total})`, current: done, total, percent: pct })
     );
-    inputs = files2.map((path, i) => ({ path, start: 0, duration: segments[i].end - segments[i].start }));
+    windowInputs = files2.map((path, i) => ({ path, start: 0, duration: windows[i].end - windows[i].start }));
   } else {
     fullFile = await downloadFull(ctx, (p) => progress({ stage: "downloading", message: "Downloading full video", current: 0, total: 1, percent: p }));
-    inputs = segments.map((s) => ({ path: fullFile, start: s.start, duration: s.end - s.start }));
+    windowInputs = windows.map((w) => ({ path: fullFile, start: w.start, duration: w.end - w.start }));
   }
   check();
   progress({ stage: "processing", message: "Preparing\u2026", percent: 0 });
-  const info = await probe(bins.ffprobe, inputs[0].path, signal);
+  const info = await probe(bins.ffprobe, windowInputs[0].path, signal);
   if (downloadMode === "sections") {
-    for (const c of inputs) {
+    for (const c of windowInputs) {
       const d = (await probe(bins.ffprobe, c.path, signal)).duration;
       if (d > 0) c.duration = Math.min(c.duration, d);
     }
   }
   const vertical = req.aspect === "vertical";
   const enc = { maxHeight: req.maxResolution, aspect: req.aspect ?? "original", reframe: req.reframe ?? "blur" };
-  let transcript = null;
-  if (captions.enabled && bins.whisper && info.hasAudio) {
-    transcript = await transcribeAll(
+  let transcripts = null;
+  if (needSpeech && bins.whisper && info.hasAudio) {
+    transcripts = await transcribeEach(
       { ffmpeg: bins.ffmpeg, whisper: bins.whisper, workDir: job.tmpDir, signal },
-      inputs.map((clip, i) => ({ clip, srcStart: segments[i].start })),
+      windowInputs.map((clip, i) => ({ clip, srcStart: windows[i].start })),
       (done, total, pct) => progress({ stage: "transcribing", message: `Transcribing speech (${Math.min(done + 1, total)}/${total})`, current: done, total, percent: pct })
     );
     check();
   }
+  const segments = snap.enabled && transcripts ? snapToSentences(requested, transcripts, { maxShift: snap.maxShift, target: req.target, minSeg: DEFAULT_SELECTOR.minSeg, duration: a.duration }) : requested;
+  const snapped = segments.flatMap(
+    (s, i) => Math.abs(s.start - requested[i].start) > 1e-3 || Math.abs(s.end - requested[i].end) > 1e-3 ? [{ index: i, before: { start: requested[i].start, end: requested[i].end }, after: { start: s.start, end: s.end } }] : []
+  );
+  const inputs = segments.map((s, i) => {
+    const w = windowInputs[i];
+    const offset = Math.max(0, s.start - windows[i].start);
+    return { path: w.path, start: w.start + offset, duration: Math.max(0.1, Math.min(s.end - s.start, w.duration - offset)) };
+  });
+  const transcript = captions.enabled && transcripts ? mergeTranscripts(transcripts) : null;
   const frame = frameSize(info, enc);
   const writeCaptions = async (name, pieces, crossfade) => {
     if (!transcript) return void 0;
@@ -1462,7 +1557,7 @@ async function exportClip(bins, req, job, progress) {
     throw e;
   }
   progress({ stage: "done", message: "Done", percent: 100 });
-  return { folder, files };
+  return { folder, files, snapped };
 }
 
 // src/core/settings.ts
@@ -1495,6 +1590,8 @@ function defaultSettings() {
     captions: true,
     captionSize: "medium",
     captionPosition: "bottom",
+    snapToSentences: true,
+    snapMaxShift: 2,
     acceptedNotice: false
   };
 }
@@ -1518,6 +1615,8 @@ function normalizeSettings(input, base = defaultSettings()) {
     captions: typeof s.captions === "boolean" ? s.captions : base.captions,
     captionSize: oneOf(s.captionSize, CAPTION_SIZES, base.captionSize),
     captionPosition: oneOf(s.captionPosition, CAPTION_POSITIONS, base.captionPosition),
+    snapToSentences: typeof s.snapToSentences === "boolean" ? s.snapToSentences : base.snapToSentences,
+    snapMaxShift: num(s.snapMaxShift, 0.5, 5, base.snapMaxShift),
     acceptedNotice: typeof s.acceptedNotice === "boolean" ? s.acceptedNotice : base.acceptedNotice
   };
 }
@@ -1569,6 +1668,8 @@ Options:
       --no-captions           No captions
       --caption-size <small|medium|large>
       --caption-pos <bottom|middle|top>
+      --no-snap               Don't move cuts to sentence breaks
+      --snap-shift <seconds>  Furthest a cut may move (default from settings: 2)
   -b, --batch <file>          Read URLs from a text file (one per line)
       --plan                  Only print the selected segments; don't download
       --ignore-heatmap        Skip replay data (test the fallback chain)
@@ -1624,6 +1725,15 @@ function parseArgs(argv) {
         break;
       case "--caption-pos":
         o.captionPos = val();
+        break;
+      case "--snap":
+        o.snap = true;
+        break;
+      case "--no-snap":
+        o.snap = false;
+        break;
+      case "--snap-shift":
+        o.snapShift = val();
         break;
       case "-b":
       case "--batch":
@@ -1683,6 +1793,8 @@ async function main() {
   };
   if (!CAPTION_SIZES.includes(captions.size)) throw new Error("--caption-size must be small, medium or large");
   if (!CAPTION_POSITIONS.includes(captions.position)) throw new Error("--caption-pos must be bottom, middle or top");
+  const snap = { enabled: typeof o.snap === "boolean" ? o.snap : settings.snapToSentences, maxShift: o.snapShift ? Number(o.snapShift) : settings.snapMaxShift };
+  if (!(snap.maxShift >= 0.5 && snap.maxShift <= 5)) throw new Error("--snap-shift must be between 0.5 and 5 seconds");
   if (!(target > 0)) throw new Error("--target must be a positive number");
   const here = typeof __dirname !== "undefined" ? __dirname : process.cwd();
   const bins = requireBinaries([(0, import_node_path8.join)(here, "bin"), (0, import_node_path8.join)(here, "..", "bin"), (0, import_node_path8.join)((0, import_node_path8.dirname)(process.execPath), "bin")]);
@@ -1735,6 +1847,7 @@ async function main() {
             aspect,
             reframe,
             captions,
+            snap,
             options: { outputDir: (0, import_node_path8.resolve)(String(o.out ?? settings.outputDir)), downloadMode, exportMode, keepSource: !!o.keepSource || settings.keepSource }
           },
           job,
@@ -1742,6 +1855,9 @@ async function main() {
         )
       );
       endLine();
+      for (const c of result.snapped ?? []) {
+        console.log(`Snapped segment ${c.index + 1}: ${formatTime(c.before.start, 1)}\u2013${formatTime(c.before.end, 1)} \u2192 ${formatTime(c.after.start, 1)}\u2013${formatTime(c.after.end, 1)}`);
+      }
       console.log(`Saved to ${result.folder}`);
       for (const f of result.files) console.log(`  ${f}`);
     } catch (e) {

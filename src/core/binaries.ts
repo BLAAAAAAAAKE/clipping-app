@@ -43,8 +43,8 @@ export function findWhisper(searchDirs: string[]): WhisperPaths | null {
 export const missingWhisperError = () =>
   new AppError(
     'MISSING_BINARY',
-    'Captions need whisper.cpp, which was not found.',
-    'Run "npm run fetch-binaries" to download it, or turn captions off.',
+    'Captions and sentence snapping need whisper.cpp, which was not found.',
+    'Run "npm run fetch-binaries" to download it, or turn off Captions and Snap to sentences.',
   );
 
 type Name = 'ytdlp' | 'ffmpeg' | 'ffprobe';

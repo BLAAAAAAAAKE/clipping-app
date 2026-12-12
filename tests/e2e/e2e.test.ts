@@ -56,7 +56,7 @@ describe.skipIf(!E2E)('end-to-end', { timeout: 600_000 }, () => {
     expect(readdirSync(dir)).toHaveLength(1); // one per-video subfolder
   });
 
-  it('captions on: vertical highlight + clips render with the planned length', async () => {
+  it('captions + sentence snapping on: vertical highlight + clips render with the snapped length', async () => {
     const plan = computePlan(analysis, 30);
     const dir = join(out, 'captions');
     const stages = new Set<string>();
@@ -64,12 +64,19 @@ describe.skipIf(!E2E)('end-to-end', { timeout: 600_000 }, () => {
       exportClip(bins(), {
         analysis, segments: plan.segments, target: 30, maxResolution: 720, crossfade: 0.25, aspect: 'vertical', reframe: 'blur',
         captions: { enabled: true, size: 'medium', position: 'bottom' },
+        snap: { enabled: true, maxShift: 2 },
         options: { outputDir: dir, downloadMode: 'sections', exportMode: 'both', keepSource: false },
       }, job, (p) => stages.add(p.stage)),
     );
     expect(stages.has('transcribing')).toBe(true);
     expect(res.files).toHaveLength(1 + plan.segments.length);
-    const expected = combinedLength(plan.segments.map((s) => s.end - s.start), 0.25);
+    const final = plan.segments.map((s, i) => res.snapped?.find((c) => c.index === i)?.after ?? s);
+    for (const c of res.snapped ?? []) {
+      expect(Math.abs(c.after.start - c.before.start)).toBeLessThanOrEqual(2);
+      expect(Math.abs(c.after.end - c.before.end)).toBeLessThanOrEqual(2);
+    }
+    expect(final.reduce((n, s) => n + s.end - s.start, 0)).toBeLessThanOrEqual(30 + 1e-3);
+    const expected = combinedLength(final.map((s) => s.end - s.start), 0.25);
     expect(Math.abs((await duration(res.files[0])) - expected)).toBeLessThanOrEqual(1);
   });
 

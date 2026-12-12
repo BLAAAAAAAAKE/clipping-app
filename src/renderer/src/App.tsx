@@ -15,10 +15,10 @@ import OutputOptions, { type OutputState } from './OutputOptions';
 
 type Phase = 'idle' | 'analyzing' | 'ready' | 'exporting' | 'done';
 
-const STAGES: Array<{ key: JobProgress['stage'][]; label: string; captionsOnly?: boolean }> = [
+const STAGES: Array<{ key: JobProgress['stage'][]; label: string; speechOnly?: boolean }> = [
   { key: ['fetching', 'analyzing'], label: 'Fetching info' },
   { key: ['downloading'], label: 'Downloading' },
-  { key: ['transcribing'], label: 'Captions', captionsOnly: true },
+  { key: ['transcribing'], label: 'Speech', speechOnly: true },
   { key: ['processing'], label: 'Processing' },
   { key: ['done'], label: 'Done' },
 ];
@@ -41,7 +41,7 @@ export default function App() {
   const [result, setResult] = useState<ExportResult | null>(null);
   // Per-export choices, initialised from settings.
   const [output, setOutput] = useState<OutputState>({
-    outputDir: '', downloadMode: 'sections', exportMode: 'combined', keepSource: false, crossfadeOn: true, aspect: 'vertical', reframe: 'blur', captions: true,
+    outputDir: '', downloadMode: 'sections', exportMode: 'combined', keepSource: false, crossfadeOn: true, aspect: 'vertical', reframe: 'blur', captions: true, snap: true,
   });
   const patchOutput = useCallback((patch: Partial<OutputState>) => setOutput((o) => ({ ...o, ...patch })), []);
   const [mode, setMode] = useState<'single' | 'batch'>('single');
@@ -51,7 +51,7 @@ export default function App() {
     setSettings(s);
     setOutput({
       outputDir: s.outputDir, downloadMode: s.downloadMode, exportMode: s.exportMode, keepSource: s.keepSource,
-      crossfadeOn: s.crossfade, aspect: s.aspect, reframe: s.reframe, captions: s.captions,
+      crossfadeOn: s.crossfade, aspect: s.aspect, reframe: s.reframe, captions: s.captions, snap: s.snapToSentences,
     });
   }, []);
 
@@ -129,6 +129,7 @@ export default function App() {
       aspect: output.aspect,
       reframe: output.reframe,
       captions: { enabled: output.captions, size: settings.captionSize, position: settings.captionPosition },
+      snap: { enabled: output.snap, maxShift: settings.snapMaxShift },
       options: {
         outputDir: output.outputDir,
         downloadMode: output.downloadMode,
@@ -362,7 +363,7 @@ export default function App() {
             {phase === 'exporting' && progress ? (
               <div className="progress-card">
                 <ol className="stages">
-                  {STAGES.filter((st) => output.captions || !st.captionsOnly).map((st, i, shown) => {
+                  {STAGES.filter((st) => output.captions || output.snap || !st.speechOnly).map((st, i, shown) => {
                     const cur = shown.findIndex((x) => x.key.includes(progress.stage));
                     return (
                       <li key={st.label} className={i < cur ? 'done' : i === cur ? 'active' : ''}>
@@ -397,6 +398,18 @@ export default function App() {
             <section className="card done">
               <h3>Done ✓</h3>
               <div className="muted small">Saved to {result.folder}</div>
+              {result.snapped && result.snapped.length > 0 && (
+                <div className="snaps">
+                  <div className="muted small">Cuts moved to sentence breaks:</div>
+                  <ul className="small">
+                    {result.snapped.map((c) => (
+                      <li key={c.index}>
+                        Segment {c.index + 1}: {formatTime(c.before.start, 1)}–{formatTime(c.before.end, 1)} → {formatTime(c.after.start, 1)}–{formatTime(c.after.end, 1)}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <ul className="files">
                 {result.files.map((f) => (
                   <li key={f}>

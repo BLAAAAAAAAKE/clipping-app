@@ -103,6 +103,15 @@ export async function transcribeAll(
   items: TranscribeItem[],
   onProgress: (done: number, total: number, percent: number) => void = () => {},
 ): Promise<Transcript> {
+  return mergeTranscripts(await transcribeEach(ctx, items, onProgress));
+}
+
+/** Transcribe several pieces one after another; one source-time Transcript per piece. */
+export async function transcribeEach(
+  ctx: TranscribeContext,
+  items: TranscribeItem[],
+  onProgress: (done: number, total: number, percent: number) => void = () => {},
+): Promise<Transcript[]> {
   const parts: Transcript[] = [];
   // Weight each piece by its length so the overall percentage moves smoothly.
   const total = items.reduce((s, i) => s + i.clip.duration, 0) || 1;
@@ -118,5 +127,5 @@ export async function transcribeAll(
     doneSec += item.clip.duration;
   }
   onProgress(items.length, items.length, 100);
-  return mergeTranscripts(parts);
+  return parts;
 }

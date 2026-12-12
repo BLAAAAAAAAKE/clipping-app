@@ -94,6 +94,7 @@ export default function BatchView({ settings, output, onOutputChange, target, on
         aspect: output.aspect,
         reframe: output.reframe,
         captions: { enabled: output.captions, size: settings.captionSize, position: settings.captionPosition },
+        snap: { enabled: output.snap, maxShift: settings.snapMaxShift },
         options: {
           outputDir: output.outputDir,
           downloadMode: output.downloadMode,

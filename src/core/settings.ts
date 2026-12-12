@@ -23,6 +23,8 @@ export function defaultSettings(): Settings {
     captions: true,
     captionSize: 'medium',
     captionPosition: 'bottom',
+    snapToSentences: true,
+    snapMaxShift: 2,
     acceptedNotice: false,
   };
 }
@@ -50,6 +52,8 @@ export function normalizeSettings(input: unknown, base: Settings = defaultSettin
     captions: typeof s.captions === 'boolean' ? s.captions : base.captions,
     captionSize: oneOf<CaptionSize>(s.captionSize, CAPTION_SIZES, base.captionSize),
     captionPosition: oneOf<CaptionPosition>(s.captionPosition, CAPTION_POSITIONS, base.captionPosition),
+    snapToSentences: typeof s.snapToSentences === 'boolean' ? s.snapToSentences : base.snapToSentences,
+    snapMaxShift: num(s.snapMaxShift, 0.5, 5, base.snapMaxShift),
     acceptedNotice: typeof s.acceptedNotice === 'boolean' ? s.acceptedNotice : base.acceptedNotice,
   };
 }

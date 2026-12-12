@@ -152,6 +152,18 @@ export function SettingsDialog({ settings, onSave, onClose }: SettingsProps) {
             </select>
           </div>
 
+          <label>Snap to sentences</label>
+          <div className="row">
+            <label className="check">
+              <input type="checkbox" checked={s.snapToSentences} onChange={(e) => set('snapToSentences', e.target.checked)} /> On by default, up to
+            </label>
+            <input
+              type="number" min={0.5} max={5} step={0.5} value={s.snapMaxShift} disabled={!s.snapToSentences}
+              onChange={(e) => set('snapMaxShift', Number(e.target.value))} className="num" aria-label="Maximum shift"
+            />
+            <span className="muted">seconds</span>
+          </div>
+
           <label>Keep source video</label>
           <label className="check">
             <input type="checkbox" checked={s.keepSource} onChange={(e) => set('keepSource', e.target.checked)} /> Keep the full video
@@ -175,7 +187,7 @@ export function SettingsDialog({ settings, onSave, onClose }: SettingsProps) {
           <div>
             whisper (captions): <code>{bins ? (bins.whisper ? 'ready' : 'not found') : '…'}</code>
           </div>
-          {bins && !bins.whisper && <div className="muted small">Run <code>npm run fetch-binaries</code> to download it, or turn captions off.</div>}
+          {bins && !bins.whisper && <div className="muted small">Run <code>npm run fetch-binaries</code> to download it, or turn off captions and sentence snapping.</div>}
         </div>
 
         <div className="modal-actions">

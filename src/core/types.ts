@@ -80,6 +80,21 @@ export interface CaptionOptions {
   position: CaptionPosition;
 }
 
+// --- Sentence-aware cuts (FR-33..FR-36) ---
+
+export interface SnapOptions {
+  enabled: boolean;
+  /** Furthest a cut may move, in seconds, either way. */
+  maxShift: number;
+}
+
+/** A segment whose cut points were moved by snapping, for the "Done" screen. */
+export interface SnapChange {
+  index: number;
+  before: { start: number; end: number };
+  after: { start: number; end: number };
+}
+
 export const SOURCE_LABELS: Record<Source, string> = {
   heatmap: 'Most Replayed',
   chapters: 'Chapters',
@@ -123,6 +138,9 @@ export interface Settings {
   captions: boolean;
   captionSize: CaptionSize;
   captionPosition: CaptionPosition;
+  /** Move cut points to the nearest sentence break (needs whisper.cpp). */
+  snapToSentences: boolean;
+  snapMaxShift: number;
   acceptedNotice: boolean;
 }
 
@@ -148,11 +166,14 @@ export interface ExportRequest {
   aspect?: Aspect; // default 'original'
   reframe?: Reframe; // default 'blur'
   captions?: CaptionOptions; // default: off
+  snap?: SnapOptions; // default: off
 }
 
 export interface ExportResult {
   folder: string;
   files: string[];
+  /** Segments whose cuts were moved to sentence breaks (empty/absent if none). */
+  snapped?: SnapChange[];
 }
 
 export interface AppErrorInfo {

@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { computeRms } from './audio';
 import { missingWhisperError, type Binaries } from './binaries';
-import { buildCaptionFile, normalizeCaptionOptions, type Piece } from './captions';
+import { buildCaptionFile, mergeTranscripts, normalizeCaptionOptions, type Piece } from './captions';
 import { downloadAudio, downloadFull, downloadSections, type DlContext } from './downloader';
 import { AppError, cancelledError, toAppError } from './errors';
 import { audioBuckets } from './fallback';
@@ -13,9 +13,9 @@ import { clipFileName, fullVideoFileName, highlightFileName } from './names';
 import { createVideoFolder, estimateSpace, moveNoOverwrite, preflight, removeDir } from './output';
 import { run } from './proc';
 import { buildClipArgs, buildCombinedArgs, combinedLength, frameSize, parseProbe, parseProgressSeconds, probeArgs, type InputClip, type MediaInfo } from './renderer';
-import { mergeSegments } from './selector';
-import { transcribeAll } from './transcribe';
-import type { AnalysisResult, ExportRequest, ExportResult, JobProgress, Segment, Transcript } from './types';
+import { DEFAULT_SELECTOR, mergeSegments, normalizeSnapOptions, snapToSentences, snapWindows, type Range } from './selector';
+import { transcribeEach } from './transcribe';
+import type { AnalysisResult, ExportRequest, ExportResult, JobProgress, Segment, SnapChange, Transcript } from './types';
 import { parseYouTubeUrl } from './urls';
 
 export type ProgressFn = (p: JobProgress) => void;
@@ -110,17 +110,23 @@ export async function exportClip(bins: Binaries, req: ExportRequest, job: Job, p
   const { analysis: a, options: opt } = req;
   const parsed = parseYouTubeUrl(a.url);
   if (!parsed.ok || parsed.videoId !== a.videoId) throw new AppError('INVALID_URL', 'Invalid video URL.');
-  const segments = normalizeSegments(req.segments, a.duration);
-  if (segments.length === 0) throw new AppError('PROCESSING_FAILED', 'No segments selected.', 'Add at least one segment on the graph.');
+  const requested = normalizeSegments(req.segments, a.duration);
+  if (requested.length === 0) throw new AppError('PROCESSING_FAILED', 'No segments selected.', 'Add at least one segment on the graph.');
   const downloadMode = opt.downloadMode;
   const keepSource = downloadMode === 'full' && opt.keepSource;
   const captions = normalizeCaptionOptions(req.captions);
+  const snap = normalizeSnapOptions(req.snap);
+  const needSpeech = captions.enabled || snap.enabled;
   const signal = job.signal;
   const check = () => {
     if (signal.aborted) throw cancelledError();
   };
-  // Fail before downloading anything if captions are on but whisper isn't installed.
-  if (captions.enabled && !bins.whisper) throw missingWhisperError();
+  // Fail before downloading anything if captions/snapping are on but whisper isn't installed.
+  if (needSpeech && !bins.whisper) throw missingWhisperError();
+
+  // With snapping, each segment is downloaded with some room around it (its "window", see
+  // snapWindows) so a cut can move up to maxShift seconds. Without it, window = the segment.
+  const windows: Range[] = snap.enabled ? snapWindows(requested, a.duration, snap.maxShift) : requested.map((s) => ({ start: s.start, end: s.end }));
 
   // FR-24: preflight before downloading anything.
   progress({ stage: 'fetching', message: 'Checking output folder…' });
@@ -128,30 +134,30 @@ export async function exportClip(bins: Binaries, req: ExportRequest, job: Job, p
   await preflight(
     opt.outputDir,
     job.tmpDir,
-    estimateSpace({ fullSize: a.estimatedSize, duration: a.duration, segments, downloadMode, exportMode: opt.exportMode, keepSource }),
+    estimateSpace({ fullSize: a.estimatedSize, duration: a.duration, segments: windows.map((w) => ({ ...w, score: 0 })), downloadMode, exportMode: opt.exportMode, keepSource }),
   );
 
-  // Download.
+  // Download. `windowInputs[i]` reads window i: from its own section file, or from the full video.
   const ctx: DlContext = { ytdlp: bins.ytdlp, ffmpeg: bins.ffmpeg, url: parsed.url, tmpDir: job.tmpDir, maxRes: req.maxResolution, signal };
-  let inputs: InputClip[];
+  let windowInputs: InputClip[];
   let fullFile: string | null = null;
   if (downloadMode === 'sections') {
-    const files = await downloadSections(ctx, segments, (done, total, pct) =>
+    const files = await downloadSections(ctx, windows.map((w) => ({ ...w, score: 0 })), (done, total, pct) =>
       progress({ stage: 'downloading', message: `Downloading segments (${done}/${total})`, current: done, total, percent: pct }),
     );
-    inputs = files.map((path, i) => ({ path, start: 0, duration: segments[i].end - segments[i].start }));
+    windowInputs = files.map((path, i) => ({ path, start: 0, duration: windows[i].end - windows[i].start }));
   } else {
     fullFile = await downloadFull(ctx, (p) => progress({ stage: 'downloading', message: 'Downloading full video', current: 0, total: 1, percent: p }));
-    inputs = segments.map((s) => ({ path: fullFile!, start: s.start, duration: s.end - s.start }));
+    windowInputs = windows.map((w) => ({ path: fullFile!, start: w.start, duration: w.end - w.start }));
   }
   check();
 
   // Process.
   progress({ stage: 'processing', message: 'Preparing…', percent: 0 });
-  const info = await probe(bins.ffprobe, inputs[0].path, signal);
+  const info = await probe(bins.ffprobe, windowInputs[0].path, signal);
   if (downloadMode === 'sections') {
     // Section files can be a hair shorter than requested; never read past their end.
-    for (const c of inputs) {
+    for (const c of windowInputs) {
       const d = (await probe(bins.ffprobe, c.path, signal)).duration;
       if (d > 0) c.duration = Math.min(c.duration, d);
     }
@@ -159,18 +165,36 @@ export async function exportClip(bins: Binaries, req: ExportRequest, job: Job, p
   const vertical = req.aspect === 'vertical';
   const enc = { maxHeight: req.maxResolution, aspect: req.aspect ?? 'original', reframe: req.reframe ?? 'blur' };
 
-  // Captions, step 1: transcribe each downloaded piece. Times come back in source-video time
-  // (srcStart is added), so the same transcript serves the combined video and every clip.
-  let transcript: Transcript | null = null;
-  if (captions.enabled && bins.whisper && info.hasAudio) {
-    transcript = await transcribeAll(
+  // Speech: transcribe each window. Times come back in source-video time (srcStart is added), so
+  // the same transcripts serve snapping, the combined video's captions and every clip's captions.
+  let transcripts: Transcript[] | null = null;
+  if (needSpeech && bins.whisper && info.hasAudio) {
+    transcripts = await transcribeEach(
       { ffmpeg: bins.ffmpeg, whisper: bins.whisper, workDir: job.tmpDir, signal },
-      inputs.map((clip, i) => ({ clip, srcStart: segments[i].start })),
+      windowInputs.map((clip, i) => ({ clip, srcStart: windows[i].start })),
       (done, total, pct) =>
         progress({ stage: 'transcribing', message: `Transcribing speech (${Math.min(done + 1, total)}/${total})`, current: done, total, percent: pct }),
     );
     check();
   }
+
+  // Sentence-aware cuts (FR-33..FR-36): move cut points to the nearest sentence break.
+  const segments =
+    snap.enabled && transcripts
+      ? snapToSentences(requested, transcripts, { maxShift: snap.maxShift, target: req.target, minSeg: DEFAULT_SELECTOR.minSeg, duration: a.duration })
+      : requested;
+  const snapped: SnapChange[] = segments.flatMap((s, i) =>
+    Math.abs(s.start - requested[i].start) > 0.001 || Math.abs(s.end - requested[i].end) > 0.001
+      ? [{ index: i, before: { start: requested[i].start, end: requested[i].end }, after: { start: s.start, end: s.end } }]
+      : [],
+  );
+  // What to actually cut: segment i, read from inside window i's input.
+  const inputs: InputClip[] = segments.map((s, i) => {
+    const w = windowInputs[i];
+    const offset = Math.max(0, s.start - windows[i].start);
+    return { path: w.path, start: w.start + offset, duration: Math.max(0.1, Math.min(s.end - s.start, w.duration - offset)) };
+  });
+  const transcript: Transcript | null = captions.enabled && transcripts ? mergeTranscripts(transcripts) : null;
   // Captions, step 2: for one output file, remap the transcript to that file's timeline and write
   // an .ass file into the temp folder. Returns the bare file name (ffmpeg runs in that folder).
   const frame = frameSize(info, enc);
@@ -229,5 +253,5 @@ export async function exportClip(bins: Binaries, req: ExportRequest, job: Job, p
   }
 
   progress({ stage: 'done', message: 'Done', percent: 100 });
-  return { folder, files };
+  return { folder, files, snapped };
 }

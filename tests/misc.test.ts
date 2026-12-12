@@ -73,6 +73,12 @@ describe('settings (FR-17, FR-18)', () => {
     expect(normalizeSettings({ captions: false }).captions).toBe(false);
   });
 
+  it('sentence snapping defaults to on, ±2s, and the shift is clamped', () => {
+    expect(normalizeSettings({})).toMatchObject({ snapToSentences: true, snapMaxShift: 2 });
+    expect(normalizeSettings({ snapMaxShift: 30 }).snapMaxShift).toBe(5);
+    expect(normalizeSettings({ snapMaxShift: 0 }).snapMaxShift).toBe(0.5);
+  });
+
   it('persists to a JSON file', () => {
     const dir = mkdtempSync(join(tmpdir(), 'clip-settings-'));
     try {

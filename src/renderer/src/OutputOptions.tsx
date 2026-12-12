@@ -11,6 +11,8 @@ export interface OutputState {
   reframe: Reframe;
   /** Burn auto-generated captions into the video. */
   captions: boolean;
+  /** Move cuts to the nearest sentence break. */
+  snap: boolean;
 }
 
 interface Props {
@@ -84,6 +86,10 @@ export default function OutputOptions({ value: v, onChange, crossfadeDuration, b
         <label className="check" title="Transcribes the speech on this computer (whisper.cpp) and burns captions into the video">
           <input type="checkbox" checked={v.captions} disabled={busy} onChange={(e) => onChange({ captions: e.target.checked })} />
           Captions
+        </label>
+        <label className="check" title="Nudges each cut (up to a couple of seconds) so clips don't start or end mid-sentence">
+          <input type="checkbox" checked={v.snap} disabled={busy} onChange={(e) => onChange({ snap: e.target.checked })} />
+          Snap to sentences
         </label>
         <label className="check">
           <input type="checkbox" checked={v.crossfadeOn} disabled={busy || v.exportMode === 'individual'} onChange={(e) => onChange({ crossfadeOn: e.target.checked })} />
