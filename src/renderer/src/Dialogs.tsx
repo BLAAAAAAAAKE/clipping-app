@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { RESOLUTION_CHOICES, TARGET_CHOICES } from '../../core/types';
 import type { Aspect, CaptionPosition, CaptionSize, DownloadMode, ExportMode, Reframe, Settings } from '../../core/types';
-import type { BinaryStatus } from '../../shared/api';
+import type { BinaryStatus, TikTokStatus } from '../../shared/api';
 
 /** One-time legal notice on first launch (§8). */
 export function FirstRunNotice({ onAccept }: { onAccept(): void }) {
@@ -39,10 +39,12 @@ export function SettingsDialog({ settings, onSave, onClose }: SettingsProps) {
   const [bins, setBins] = useState<BinaryStatus | null>(null);
   const [updating, setUpdating] = useState(false);
   const [updateMsg, setUpdateMsg] = useState<string | null>(null);
+  const [tiktok, setTiktok] = useState<TikTokStatus | null>(null);
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setS((p) => ({ ...p, [k]: v }));
 
   useEffect(() => {
     window.api.binaryStatus().then(setBins);
+    window.api.tiktokStatus().then(setTiktok);
   }, []);
 
   async function update() {
@@ -188,6 +190,14 @@ export function SettingsDialog({ settings, onSave, onClose }: SettingsProps) {
             whisper (captions): <code>{bins ? (bins.whisper ? 'ready' : 'not found') : '…'}</code>
           </div>
           {bins && !bins.whisper && <div className="muted small">Run <code>npm run fetch-binaries</code> to download it, or turn off captions and sentence snapping.</div>}
+          <div>
+            TikTok:{' '}
+            <code>{!tiktok ? '…' : !tiktok.configured ? 'not set up (.env)' : tiktok.connected ? 'connected' : 'not connected'}</code>
+            {tiktok?.connected && (
+              <button onClick={async () => setTiktok(await window.api.tiktokDisconnect())}>Disconnect</button>
+            )}
+          </div>
+          {tiktok?.configured && !tiktok.audited && <div className="muted small">Unreviewed TikTok app: posts are private ("Only me").</div>}
         </div>
 
         <div className="modal-actions">

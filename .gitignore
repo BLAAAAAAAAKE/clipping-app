@@ -11,3 +11,5 @@ out/
 bin/*
 !bin/.gitkeep
 *.bin
+# ...except the example file, which holds no secrets.
+!.env.example

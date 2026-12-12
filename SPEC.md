@@ -1,6 +1,6 @@
 # SPEC: Clipping App ("Most Replayed" Highlight Clipper)
 
-**Status:** Draft v0.5
+**Status:** Draft v0.6
 **Last updated:** 2026-12-11
 
 ---
@@ -16,12 +16,13 @@ A desktop app. The user pastes a YouTube URL, and the app makes a **one-minute h
 - Let the user preview the chosen segments and adjust them before export.
 
 ### 1.2 Non-Goals (v1)
-- Uploading or posting clips back to YouTube, TikTok, and so on.
+- Uploading or posting clips to YouTube or other platforms. (TikTok posting was added in v0.6, §4.12.)
 - Accounts, cloud sync, or a hosted web version.
 - Effects, and AI features beyond local auto captions (§4.8).
 - Platforms other than YouTube.
 
 ### 1.3 Changes since v0.2
+- **v0.6:** Post to TikTok with the official Content Posting API (Direct Post) and Login Kit (§4.12, FR-41..FR-47). Replaces the "no posting features" rule in §8 and the posting non-goal in §1.2.
 - **v0.5:** Vertical 9:16 export written out in full (§4.11, FR-37..FR-40). The blurred background in blur-fill mode is now darkened so the video and captions stand out. The CLI accepts `blur-fill` / `center-crop` as names for the framing modes.
 - **v0.4:** Sentence-aware cuts: cut points snap to the nearest sentence break within ±2s (§4.10, FR-33..FR-36).
 - **v0.3:** Auto captions with local speech-to-text (§4.8, FR-25..FR-30). Vertical 9:16 export and batch mode,
@@ -162,6 +163,25 @@ A desktop app. The user pastes a YouTube URL, and the app makes a **one-minute h
 - **FR-39: Captions in vertical.** The caption file is made for the actual output frame (FR-28), so the same layout rules work in every shape: bottom captions sit 20% of the height above the bottom edge, top captions 12% below the top, clear of the TikTok/Shorts buttons and description. In blur-fill the captions are drawn over the final picture, so they may sit on the darkened background; that is intended.
 - **FR-40: Tests.** Snapshot tests cover every combination of shape (original / blur / crop) × captions on/off × combined/individual render. An E2E test renders each shape with captions from a test pattern and checks the frame size and that the caption pixels fall inside the expected band.
 
+
+### 4.12 Post to TikTok
+- **FR-41: Official API only.** Posting uses TikTok's **Content Posting API (Direct Post)** and **Login Kit for Desktop**. No browser automation, no scraping, no unofficial endpoints. The user needs their own TikTok developer app (developers.tiktok.com) with Login Kit + Content Posting API (Direct Post enabled), scope `video.publish`, and redirect URI `http://127.0.0.1:*/callback/`.
+- **FR-42: Credentials.** `TIKTOK_CLIENT_KEY` and `TIKTOK_CLIENT_SECRET` are read from a `.env` file (gitignored; `.env.example` shows the names). Looked up in the app's data folder first, then (running from source only) the project folder. They are read fresh for each action, kept in memory only, and never copied into `process.env`, so child processes (yt-dlp, ffmpeg) never see them. Installers never contain `.env` (only `out/**` and `package.json` are packaged). `TIKTOK_AUDITED=1` is set only after TikTok approves the app.
+- **FR-43: Privacy.** Until the app is audited, TikTok only accepts **SELF_ONLY** ("Only me") posts, from accounts set to private, and at most 5 accounts per 24 h. The privacy menu therefore offers only "Only me"; following TikTok's guidelines it has **no preselected value**, so the user picks it. A note in the panel explains this and how to make the video public later in the TikTok app. TikTok's "account must be private" error is shown with step-by-step instructions.
+- **FR-44: Login and tokens.**
+  - Login: the app starts a temporary HTTP server on `127.0.0.1` (random port), opens TikTok's authorize page in the user's **own browser** (`shell.openExternal`), and waits up to 5 minutes for the redirect. A random `state` must match; PKCE uses a 64-character verifier and a **hex** SHA-256 challenge (TikTok's desktop variant). The code is exchanged at `/v2/oauth/token/` with the verifier. The server closes afterwards.
+  - Tokens are stored only encrypted with Electron `safeStorage` (`tiktok-login.enc` in the app's data folder, written via temp file + rename). If encryption is unavailable, saving fails; there is no plain-text fallback. An undecryptable file counts as logged out.
+  - The access token (about 2 h) is refreshed 5 minutes before it expires; only one refresh runs at a time. TikTok rotates the refresh token on every refresh, so the new pair is saved immediately. If the refresh token is expired or rejected, the user must connect again.
+  - **Disconnect** deletes the local file first, then asks TikTok to revoke the token.
+- **FR-45: The panel.** "Post to TikTok…" on the Done screen opens a panel; nothing contacts TikTok until then. Following TikTok's Content Sharing Guidelines it shows:
+  - the creator's nickname (from `creator_info`, fetched when the panel opens and again right before posting), and a preview of the video (served via a `clip-media://` scheme that only serves files exported in this session);
+  - caption (max 2200 characters), the privacy menu (FR-43), and Comments / Duet / Stitch switches that start **off**, greyed out if the creator disabled them;
+  - a commercial-content switch (off) with "Your brand" / "Branded content" (at least one required; branded content can't be private) and the label TikTok will add;
+  - the consent line ("By posting, you agree to TikTok's Music Usage Confirmation", or the Branded Content version) and a note that processing can take a few minutes.
+  The Post button stays disabled while anything is wrong; the problems are listed in plain language.
+- **FR-46: Posting.** Before uploading, the video is checked against TikTok's limits: duration ≤ the creator's `max_video_post_duration_sec`, each side 360–4096 px, 23–60 fps, ≤ 4 GB. Then `/v2/post/publish/video/init/` (FILE_UPLOAD), and the file is uploaded with `PUT` in 10 MB chunks (`count = floor(size / 10 MB)`; the last chunk takes the leftover; files ≤ 10 MB go whole), in order, with `Content-Range`; 5xx responses are retried twice. The upload can be cancelled. Then `/v2/post/publish/status/fetch/` is polled every 15 s (TikTok allows 6 requests a minute per token) for up to 10 minutes. The panel shows Checking → Uploading n% → Processing → Posted, or TikTok's error in plain language.
+- **FR-47: Scope.** Only files exported in the current session can be previewed or posted; the main process checks every path. One post at a time. Posting is not available from the CLI (safeStorage only exists inside Electron) or in batch mode.
+
 ---
 
 ## 5. Segment Selection Algorithm
@@ -234,6 +254,10 @@ The UI always shows which method was used ("Based on: Most Replayed" / "Chapters
 - **`jobs.ts`**: one active job at a time in v1. Tracks state, temp dir, and cancellation.
 - **`transcribe.ts`**: runs ffmpeg (audio → 16 kHz WAV) and whisper-cli for each piece, with progress and cancel (FR-25, FR-26).
 - **`selector.ts`** also holds `snapWindows`, `cutPoints` and `snapToSentences` (§4.10), all pure.
+- **`tiktok.ts`**: pure. Login link, chunk plan, post body, form checks, consent text, error messages (FR-41..FR-46).
+- **`tiktokApi.ts`**: TikTok network calls, the loopback login (FR-44) and `postVideo` (FR-46). `fetch` and the browser opener are injectable for tests.
+- **`tiktokTokens.ts`**: encrypted token file and access-token refresh (FR-44). The encryptor (safeStorage) is injected.
+- **`src/main/tiktok.ts`**: Electron wiring: `.env`, safeStorage, `shell.openExternal`, IPC, the `clip-media://` preview scheme.
 - **`captions.ts`**: pure. Parses whisper JSON, remaps source → output time, builds cues and the `.ass` file (FR-26..FR-29).
 
 ### 6.3 Data Types
@@ -283,7 +307,7 @@ interface ExportOptions {
 - **NFR-2 Platforms:** Windows 10+, macOS 12+. Linux is best-effort.
 - **NFR-3 Disk:** Temp files go in an app temp folder and are deleted after each job, including on failure or cancel.
 - **NFR-4 Updates:** YouTube changes often and breaks yt-dlp. The app should let the user update the yt-dlp binary in-app (`yt-dlp -U` or replacing the sidecar).
-- **NFR-5 Privacy:** No telemetry, no accounts. The only network traffic goes to YouTube (through yt-dlp) and update checks. Speech-to-text runs locally (FR-25).
+- **NFR-5 Privacy:** No telemetry, no accounts of our own. The only network traffic goes to YouTube (through yt-dlp), update checks, and — only when the user uses "Post to TikTok" — TikTok's API. Speech-to-text runs locally (FR-25). TikTok tokens are stored encrypted (FR-44).
 - **NFR-6 Security:** Never build shell commands by joining strings. Pass args as arrays to `spawn`. Validate the URL and video ID with a regex before passing them to yt-dlp. Sanitize output file names.
 
 ---
@@ -294,7 +318,8 @@ interface ExportOptions {
 - Mitigations for v1:
   - Present the app as a **personal-use tool** (study, reference, fair-use commentary).
   - Show a one-time notice on first launch that the user is responsible for following YouTube's ToS and copyright law.
-  - Don't build in any posting or redistribution features.
+  - Posting is limited to TikTok's official API (§4.12), to the user's own account, after the user logs in on TikTok's own site and presses Post. Nothing is posted automatically.
+  - The panel and README remind the user to post only clips they have the rights to (e.g. of their own videos). TikTok's Terms of Service and Community Guidelines apply to every post.
 - If this ever becomes a public or commercial product, get a real legal review first.
 
 ---
@@ -311,6 +336,8 @@ interface ExportOptions {
 | Captions (pure) | Parsing a real whisper JSON fixture. Source → output remapping with hard cuts, crossfades and words cut at edges. Cue breaking, `.ass` formatting and escaping, layout for vertical and landscape. |
 | Captions (e2e, no network) | A spoken fixture is cut into two pieces with a crossfade, transcribed with the real whisper, and rendered vertical. Check: words carry source times, output length matches, and caption text is drawn at the cue's time. |
 | Vertical export (e2e, no network) | A test pattern with speech is rendered in each shape with captions (landscape original, blur-fill, center-crop, 720p crop, a 9:16 source in original and vertical). Check frame size, and that the caption pixels are inside the expected band (none under the platform UI). |
+| TikTok (pure) | Login link parameters, hex PKCE challenge, token parsing, chunk plans (tiny, <10 MB, leftover, 4 GB ≤ 1000 chunks), form checks (no default privacy, unaudited = only SELF_ONLY, caption length, commercial rules, video limits), consent text, error messages. |
+| TikTok (flow, no network) | A fake TikTok server on 127.0.0.1 (`tests/fakeTikTok.ts`) checks PKCE, state, single-use codes, refresh rotation, Bearer tokens, init body, chunk order and `Content-Range`. Tests: login through the local callback; forged state ignored; denied login; timeout; 25 MB post in two chunks with progress; unaudited public post → "set to private" message; FAILED status; wrong secret; cancel mid-upload. Token store: never plain text, no fallback without encryption, single refresh for concurrent calls, rotation saved. Running the app from source with `TIKTOK_DEV_API_BASE` points it at the fake server for manual testing (ignored in installed builds). |
 | End-to-end | A small fixed list of public, long-lived test videos. Check output length is within ±1s of the planned total and the file plays. |
 | Output folder | Each export mode writes the expected files; an existing subfolder gets a suffix and nothing is overwritten; a read-only folder and a full disk show errors before download starts. |
 | Download modes | Sections and full mode produce clips with the same timing (±1 frame). |

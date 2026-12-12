@@ -10,6 +10,10 @@ import { SettingsStore } from '../core/settings';
 import type { ExportRequest, JobProgress, Settings } from '../core/types';
 import { VIDEO_ID_RE } from '../core/urls';
 import type { BinaryStatus, Result } from '../shared/api';
+import { registerMediaScheme, registerTikTok } from './tiktok';
+
+// The preview player's clip-media:// scheme has to be declared before the app is ready.
+registerMediaScheme();
 
 const isDev = !app.isPackaged && !!process.env.ELECTRON_RENDERER_URL;
 
@@ -169,7 +173,7 @@ app.whenReady().then(async () => {
         responseHeaders: {
           ...details.responseHeaders,
           'Content-Security-Policy': [
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://i.ytimg.com https://*.ytimg.com; connect-src 'none'",
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://i.ytimg.com https://*.ytimg.com; media-src 'self' clip-media:; connect-src 'none'",
           ],
         },
       });
@@ -185,6 +189,7 @@ app.whenReady().then(async () => {
     ]),
   );
   registerIpc();
+  registerTikTok({ getWin: () => win, producedPaths, binDirs });
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

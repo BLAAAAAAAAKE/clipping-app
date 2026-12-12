@@ -12,6 +12,7 @@ import { FirstRunNotice, SettingsDialog } from './Dialogs';
 import BatchView from './BatchView';
 import HeatmapEditor from './HeatmapEditor';
 import OutputOptions, { type OutputState } from './OutputOptions';
+import TikTokPanel from './TikTokPanel';
 
 type Phase = 'idle' | 'analyzing' | 'ready' | 'exporting' | 'done';
 
@@ -419,6 +420,7 @@ export default function App() {
                   </li>
                 ))}
               </ul>
+              <TikTokPanel key={result.folder} files={result.files} />
             </section>
           )}
         </>

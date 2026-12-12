@@ -17,6 +17,9 @@ export type ErrorCode =
   | 'DISK_FULL'
   | 'CANCELLED'
   | 'BUSY'
+  | 'TIKTOK_NOT_CONFIGURED'
+  | 'TIKTOK_NOT_CONNECTED'
+  | 'TIKTOK_FAILED'
   | 'UNKNOWN';
 
 export class AppError extends Error {

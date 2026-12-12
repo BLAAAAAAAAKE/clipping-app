@@ -118,11 +118,41 @@ Settings (⚙) control the defaults (including shape), max resolution, crossfade
 let you update yt-dlp from inside the app, which helps when YouTube changes break downloads. Settings are
 stored in `%APPDATA%\Clipping App\settings.json` (CLI: `~/.clipping-app/settings.json`).
 
+### Post to TikTok
+
+After an export, **Post to TikTok…** on the Done screen uploads the video to *your* TikTok account through
+TikTok's official Content Posting API. You log in on TikTok's own website in your normal browser, so the app
+never sees your password. Your login is stored encrypted by Windows (Electron `safeStorage`), and
+**Disconnect** (in the panel or in Settings) deletes it.
+
+**One-time setup: your own TikTok developer app.** (You don't need TikTok Studio for this.)
+
+1. Go to [developers.tiktok.com](https://developers.tiktok.com), log in with your TikTok account, and create an app.
+2. Add the products **Login Kit** and **Content Posting API**, and turn on **Direct Post**.
+3. Make sure the scope `video.publish` is enabled (`user.info.basic` comes with Login Kit).
+4. Under Login Kit, choose the **Desktop** platform and add the redirect URI `http://127.0.0.1:*/callback/`.
+5. Copy `.env.example` to `.env` in the project folder (or to `%APPDATA%\Clipping App\.env` for an installed
+   app) and fill in the app's **Client key** and **Client secret**. `.env` is gitignored: never commit it.
+
+TikTok may also ask for app details (an icon, a description, and sometimes privacy-policy/terms links) before
+posting works.
+
+**Until TikTok reviews ("audits") your app, every post is private ("Only me"),** your TikTok account must be
+set to **private** while you post (Profile → ☰ → Settings and privacy → Privacy → Private account), and at most
+5 accounts can post per day. After posting you can make your account and the video public in the TikTok app.
+If TikTok approves your app later, add `TIKTOK_AUDITED=1` to `.env` to unlock the other privacy options.
+
+Only post clips you have the rights to, for example of your own videos.
+
+**Trying it without a TikTok account (developers):** `node tests/fakeTikTok.ts` starts a pretend TikTok server
+and prints its address. Start the app from source with `TIKTOK_DEV_API_BASE=<that address>` and the whole
+panel works against the fake (installed builds ignore this).
+
 ## Development
 
 | Command | What it does |
 |---|---|
-| `npm test` | Unit tests: selector, fallbacks, URL table, ffmpeg arg snapshots, output folder, jobs, errors |
+| `npm test` | Unit tests: selector, fallbacks, URL table, ffmpeg arg snapshots, output folder, jobs, errors, captions, TikTok posting (against a fake TikTok server) |
 | `npm run test:e2e` | Real downloads of a public video: both download modes, length ±1s, captions, cancel, deleted video. Plus a no-network captions test with the real whisper. |
 | `npm run typecheck` | TypeScript check |
 | `npm run build` | Builds the Electron bundles into `out/` and the CLI into `clip.js` |

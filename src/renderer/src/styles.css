@@ -174,3 +174,19 @@ table.segments { width: 100%; border-collapse: collapse; margin-top: 12px; font-
 .q-status.q-failed { color: var(--err); }
 .q-status.q-analyzing, .q-status.q-downloading, .q-status.q-processing { color: var(--accent-2); }
 .bar.thin { height: 4px; margin-top: 6px; }
+
+/* Post to TikTok (FR-45) */
+.ok-text { color: var(--ok); }
+.right { text-align: right; }
+.tiktok-open { margin-top: 14px; }
+.tiktok { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.tiktok-head { display: flex; justify-content: space-between; align-items: center; }
+.tiktok-head h3 { margin: 0 0 10px; }
+.tiktok-body { display: grid; grid-template-columns: 180px 1fr; gap: 16px; align-items: start; }
+.tiktok-preview { width: 180px; aspect-ratio: 9 / 16; background: #000; border-radius: 8px; object-fit: contain; }
+.tiktok-form textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+.tiktok-commercial { display: grid; gap: 6px; margin: 8px 0 0 22px; }
+.tiktok-foot { grid-column: 1 / -1; }
+.tiktok-foot ul { margin: 0 0 8px; padding-left: 18px; }
+.tiktok-progress { margin-top: 10px; display: grid; gap: 6px; }
+.code { background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 8px; font-size: 12px; }
