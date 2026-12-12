@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildClipArgs, buildCombinedArgs, combinedLength, effectiveCrossfade, frameFilter, frameSize, outputSize, parseProbe, parseProgressSeconds, subtitlesFilter,
+  buildClipArgs, buildCombinedArgs, combinedLength, effectiveCrossfade, frameFilter, frameSize, outputSize, parseProbe, parseProgressSeconds, subtitlesFilter, BLUR_BACKGROUND_BRIGHTNESS,
   type MediaInfo,
 } from '../src/core/renderer';
 import { formatSelector, parseDownloadPercent, sectionArgs, fullArgs } from '../src/core/downloader';
@@ -161,5 +161,67 @@ describe('burned-in captions (FR-28)', () => {
       expect(() => subtitlesFilter(bad)).toThrow(/Unsafe/);
     }
     expect(subtitlesFilter('captions_clip_01.ass')).toBe('subtitles=filename=captions_clip_01.ass');
+  });
+});
+
+describe('shape × captions matrix (FR-31, FR-37..FR-39)', () => {
+  const inputs = [
+    { path: 'a.mp4', start: 0, duration: 10 },
+    { path: 'b.mp4', start: 0, duration: 12 },
+  ];
+  const shapes = [
+    ['original', { maxHeight: 1080, aspect: 'original' as const }],
+    ['vertical blur-fill', { maxHeight: 1080, aspect: 'vertical' as const, reframe: 'blur' as const }],
+    ['vertical center-crop', { maxHeight: 1080, aspect: 'vertical' as const, reframe: 'crop' as const }],
+  ] as const;
+
+  for (const [name, shape] of shapes) {
+    for (const subtitles of [undefined, 'captions.ass']) {
+      it(`${name}, captions ${subtitles ? 'on' : 'off'}: combined + individual (snapshot)`, () => {
+        const o = { ...shape, subtitles };
+        expect(buildCombinedArgs(inputs, 'out.mp4', info, 0.25, o)).toMatchSnapshot();
+        expect(buildClipArgs(inputs[0], 'clip.mp4', info, o)).toMatchSnapshot();
+      });
+    }
+  }
+
+  it('blur-fill darkens only the background, not the video on top', () => {
+    const f = frameFilter(info, shapes[1][1], '0:v:0', 'v0');
+    const [, bg, fg] = f.split(';');
+    expect(bg).toContain(`eq=brightness=${BLUR_BACKGROUND_BRIGHTNESS}`);
+    expect(fg).not.toContain('eq=');
+    expect(BLUR_BACKGROUND_BRIGHTNESS).toBeLessThan(0);
+  });
+});
+
+describe('vertical edge cases', () => {
+  const v = { maxHeight: 1080, aspect: 'vertical' as const };
+
+  it.each([
+    ['4K landscape', 3840, 2160, 1080, { width: 1080, height: 1920 }],
+    ['vertical source (a Short)', 1080, 1920, 1080, { width: 1080, height: 1920 }],
+    ['square', 720, 720, 1080, { width: 1080, height: 1920 }],
+    ['ultra-wide', 2560, 1080, 1080, { width: 1080, height: 1920 }],
+    ['max 720p', 1920, 1080, 720, { width: 720, height: 1280 }],
+    ['max 480p (odd 16:9 height rounds to even)', 1920, 1080, 480, { width: 480, height: 854 }],
+    ['max 2160p is still capped at platform size', 3840, 2160, 2160, { width: 1080, height: 1920 }],
+  ])('%s → %o', (_n, width, height, maxHeight, size) => {
+    const s = frameSize({ width, height }, { ...v, maxHeight });
+    expect(s).toEqual(size);
+    expect(s.width % 2).toBe(0);
+    expect(s.height % 2).toBe(0);
+  });
+
+  it('a vertical source fills the vertical frame exactly in both modes', () => {
+    const short = { ...info, width: 1080, height: 1920 };
+    expect(frameFilter(short, { ...v, reframe: 'crop' }, '0:v:0', 'o')).toContain('crop=1080:1920');
+    expect(frameFilter(short, { ...v, reframe: 'blur' }, '0:v:0', 'o')).toContain('[o_fg]scale=1080:1920:force_original_aspect_ratio=decrease');
+  });
+
+  it('a source with no audio still gets captions on the video (no audio map)', () => {
+    const silent = { ...info, hasAudio: false };
+    const args = buildCombinedArgs([{ path: 'a.mp4', start: 0, duration: 5 }, { path: 'b.mp4', start: 0, duration: 5 }], 'o.mp4', silent, 0.25, { ...v, reframe: 'blur', subtitles: 'c.ass' });
+    expect(args[args.indexOf('-filter_complex') + 1]).toContain('[vjoin]subtitles=filename=c.ass[vout]');
+    expect(args).not.toContain('[aout]');
   });
 });

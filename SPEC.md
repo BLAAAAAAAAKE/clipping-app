@@ -1,6 +1,6 @@
 # SPEC: Clipping App ("Most Replayed" Highlight Clipper)
 
-**Status:** Draft v0.4
+**Status:** Draft v0.5
 **Last updated:** 2026-12-11
 
 ---
@@ -22,6 +22,7 @@ A desktop app. The user pastes a YouTube URL, and the app makes a **one-minute h
 - Platforms other than YouTube.
 
 ### 1.3 Changes since v0.2
+- **v0.5:** Vertical 9:16 export written out in full (§4.11, FR-37..FR-40). The blurred background in blur-fill mode is now darkened so the video and captions stand out. The CLI accepts `blur-fill` / `center-crop` as names for the framing modes.
 - **v0.4:** Sentence-aware cuts: cut points snap to the nearest sentence break within ±2s (§4.10, FR-33..FR-36).
 - **v0.3:** Auto captions with local speech-to-text (§4.8, FR-25..FR-30). Vertical 9:16 export and batch mode,
   which were already built, are now recorded in the spec (§4.9, FR-31..FR-32).
@@ -132,7 +133,7 @@ A desktop app. The user pastes a YouTube URL, and the app makes a **one-minute h
   - A video with no audio track, or a piece with no speech, is rendered without captions.
 
 ### 4.9 Shape & Batch
-- **FR-31:** Output shape is `original` (source aspect, capped at max resolution) or `vertical` 9:16 (1080×1920, or smaller if max resolution is lower). Vertical framing is `blur` (whole frame over a blurred, cropped copy of itself) or `crop` (centre crop to fill). Vertical files end in `_vertical.mp4`. Default: vertical + blur.
+- **FR-31:** Output shape is `original` (source aspect, capped at max resolution) or `vertical` 9:16 (1080×1920, or smaller if max resolution is lower). Vertical framing is `blur` (whole frame over a blurred, cropped copy of itself) or `crop` (centre crop to fill). Vertical files end in `_vertical.mp4`. Default: vertical + blur. Details in §4.11.
 - **FR-32:** Batch mode takes many URLs (one per line, duplicates and non-video links skipped) and exports each with the automatic segment picks, one after another. A failure doesn't stop the rest; failed items can be retried.
 
 ### 4.10 Sentence-Aware Cuts
@@ -149,6 +150,17 @@ A desktop app. The user pastes a YouTube URL, and the app makes a **one-minute h
   - No segment becomes shorter than min(minSeg, its original length).
   - Order is preserved.
   - Moved segments are returned in `ExportResult.snapped` and listed on the Done screen and in the CLI as "before → after".
+
+
+### 4.11 Vertical 9:16 Export
+(Expands FR-31.)
+- **FR-37: Frame size.** `original` keeps the source's aspect and is capped at the max resolution (height), never upscaled. `vertical` is always 9:16: width = min(max resolution, 1080), height = width × 16/9; both rounded to even numbers (H.264 needs them). Examples: 1080 → 1080×1920, 720 → 720×1280, 480 → 480×854. Vertical output *is* upscaled from small sources, because platforms expect 1080×1920.
+- **FR-38: Framing modes.** In the settings, files and code they are called `blur` and `crop`; the CLI also accepts `blur-fill` and `center-crop`.
+  - **center-crop** (`crop`): scale the source until it covers the whole frame, then cut off the sides (or top/bottom) evenly: `scale=W:H:force_original_aspect_ratio=increase,crop=W:H`. Nothing is blurred; the edges of a wide shot are lost.
+  - **blur-fill** (`blur`): the whole source, scaled to fit (`force_original_aspect_ratio=decrease`), centred over a background made from the same video, zoomed to cover the frame, blurred and **darkened** (`eq=brightness=-0.15`, `BLUR_BACKGROUND_BRIGHTNESS` in `renderer.ts`). For speed the background is blurred at ¼ size and scaled back up. Only the background is darkened, never the video on top.
+  - A source that is already 9:16 (e.g. a Short) fills the frame exactly in both modes.
+- **FR-39: Captions in vertical.** The caption file is made for the actual output frame (FR-28), so the same layout rules work in every shape: bottom captions sit 20% of the height above the bottom edge, top captions 12% below the top, clear of the TikTok/Shorts buttons and description. In blur-fill the captions are drawn over the final picture, so they may sit on the darkened background; that is intended.
+- **FR-40: Tests.** Snapshot tests cover every combination of shape (original / blur / crop) × captions on/off × combined/individual render. An E2E test renders each shape with captions from a test pattern and checks the frame size and that the caption pixels fall inside the expected band.
 
 ---
 
@@ -293,11 +305,12 @@ interface ExportOptions {
 |---|---|
 | `selector.ts` | Unit tests with synthetic heatmaps: a single peak, flat line, many tiny spikes, peak at the very start or end, video < target, adjacent peaks that should merge. |
 | URL parsing | A table of valid and invalid URLs. |
-| ffmpeg command builder | Snapshot tests of the generated arg arrays, with and without captions. Only safe subtitle file names are accepted. |
+| ffmpeg command builder | Snapshot tests of the generated arg arrays for every shape (original / vertical blur-fill / vertical center-crop) × captions on/off × combined/individual. Frame sizes for 4K, Shorts, square, ultra-wide and low max resolutions; even dimensions. Only safe subtitle file names are accepted. |
 | Sentence snapping (pure) | Synthetic transcripts: snapping outward to breaks; nothing in range; staying within the target (undo the largest additions first); video start/end never move; the minimum length; neighbours never overlap; edge-of-window rules. Plus 300 random cases checking every invariant. |
 | Sentence snapping (e2e) | Real whisper on the spoken fixture: mid-sentence cuts move, by at most 2s, to points that don't cut through any word. YouTube export with captions + snapping: length matches the snapped plan. |
 | Captions (pure) | Parsing a real whisper JSON fixture. Source → output remapping with hard cuts, crossfades and words cut at edges. Cue breaking, `.ass` formatting and escaping, layout for vertical and landscape. |
 | Captions (e2e, no network) | A spoken fixture is cut into two pieces with a crossfade, transcribed with the real whisper, and rendered vertical. Check: words carry source times, output length matches, and caption text is drawn at the cue's time. |
+| Vertical export (e2e, no network) | A test pattern with speech is rendered in each shape with captions (landscape original, blur-fill, center-crop, 720p crop, a 9:16 source in original and vertical). Check frame size, and that the caption pixels are inside the expected band (none under the platform UI). |
 | End-to-end | A small fixed list of public, long-lived test videos. Check output length is within ±1s of the planned total and the file plays. |
 | Output folder | Each export mode writes the expected files; an existing subfolder gets a suffix and nothing is overwritten; a read-only folder and a full disk show errors before download starts. |
 | Download modes | Sections and full mode produce clips with the same timing (±1 frame). |

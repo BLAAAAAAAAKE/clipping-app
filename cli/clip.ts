@@ -31,6 +31,7 @@ Options:
       --vertical              9:16 output for TikTok / Shorts (default from settings)
       --landscape             Keep the original shape
       --reframe <blur|crop>   Vertical framing: blurred background or centre crop
+                              (aliases: blur-fill, center-crop)
       --captions              Burn in auto captions (default from settings: on)
       --no-captions           No captions
       --caption-size <small|medium|large>
@@ -102,10 +103,12 @@ async function main() {
   const downloadMode = (o.download as DownloadMode) ?? settings.downloadMode;
   const exportMode = (o.export as ExportMode) ?? settings.exportMode;
   const aspect = (o.aspect as Aspect) ?? settings.aspect;
-  const reframe = (o.reframe as Reframe) ?? settings.reframe;
+  // "blur-fill" / "center-crop" are accepted as friendlier spellings of the stored names.
+  const REFRAME_ALIASES: Record<string, Reframe> = { 'blur-fill': 'blur', 'center-crop': 'crop', 'centre-crop': 'crop' };
+  const reframe = typeof o.reframe === 'string' ? (REFRAME_ALIASES[o.reframe] ?? (o.reframe as Reframe)) : settings.reframe;
   if (!['sections', 'full'].includes(downloadMode)) throw new Error('--download must be sections or full');
   if (!['combined', 'individual', 'both'].includes(exportMode)) throw new Error('--export must be combined, individual or both');
-  if (!['blur', 'crop'].includes(reframe)) throw new Error('--reframe must be blur or crop');
+  if (!['blur', 'crop'].includes(reframe)) throw new Error('--reframe must be blur (blur-fill) or crop (center-crop)');
   const captions: CaptionOptions = {
     enabled: typeof o.captions === 'boolean' ? o.captions : settings.captions,
     size: (o.captionSize as CaptionSize) ?? settings.captionSize,

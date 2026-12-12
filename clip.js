@@ -704,6 +704,7 @@ function parseProbe(json) {
   };
 }
 var even = (n) => Math.max(2, Math.round(n / 2) * 2);
+var BLUR_BACKGROUND_BRIGHTNESS = -0.15;
 function outputSize(info, maxHeight) {
   const h = Math.min(info.height, maxHeight);
   return { width: even(info.width * h / info.height), height: even(h) };
@@ -726,7 +727,7 @@ function frameFilter(info, o, input, output, tail = "") {
   const h4 = even(H / 4);
   return [
     `[${input}]split=2[${p}bg][${p}fg]`,
-    `[${p}bg]scale=${w4}:${h4}:force_original_aspect_ratio=increase,crop=${w4}:${h4},boxblur=10:2,scale=${W}:${H},setsar=1[${p}bgb]`,
+    `[${p}bg]scale=${w4}:${h4}:force_original_aspect_ratio=increase,crop=${w4}:${h4},boxblur=10:2,eq=brightness=${BLUR_BACKGROUND_BRIGHTNESS},scale=${W}:${H},setsar=1[${p}bgb]`,
     `[${p}fg]scale=${W}:${H}:force_original_aspect_ratio=decrease,setsar=1[${p}fgs]`,
     `[${p}bgb][${p}fgs]overlay=(W-w)/2:(H-h)/2${tail}[${output}]`
   ].join(";");
@@ -1678,6 +1679,7 @@ Options:
       --vertical              9:16 output for TikTok / Shorts (default from settings)
       --landscape             Keep the original shape
       --reframe <blur|crop>   Vertical framing: blurred background or centre crop
+                              (aliases: blur-fill, center-crop)
       --captions              Burn in auto captions (default from settings: on)
       --no-captions           No captions
       --caption-size <small|medium|large>
@@ -1796,10 +1798,11 @@ async function main() {
   const downloadMode = o.download ?? settings.downloadMode;
   const exportMode = o.export ?? settings.exportMode;
   const aspect = o.aspect ?? settings.aspect;
-  const reframe = o.reframe ?? settings.reframe;
+  const REFRAME_ALIASES = { "blur-fill": "blur", "center-crop": "crop", "centre-crop": "crop" };
+  const reframe = typeof o.reframe === "string" ? REFRAME_ALIASES[o.reframe] ?? o.reframe : settings.reframe;
   if (!["sections", "full"].includes(downloadMode)) throw new Error("--download must be sections or full");
   if (!["combined", "individual", "both"].includes(exportMode)) throw new Error("--export must be combined, individual or both");
-  if (!["blur", "crop"].includes(reframe)) throw new Error("--reframe must be blur or crop");
+  if (!["blur", "crop"].includes(reframe)) throw new Error("--reframe must be blur (blur-fill) or crop (center-crop)");
   const captions = {
     enabled: typeof o.captions === "boolean" ? o.captions : settings.captions,
     size: o.captionSize ?? settings.captionSize,

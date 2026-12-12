@@ -38,7 +38,7 @@ node clip.js <url> -d full --keep-source --no-crossfade
 node clip.js <url> --plan                                    # print the chosen segments only
 node clip.js <url> --plan --ignore-heatmap                   # try the fallback chain
 node clip.js <url> --landscape                               # keep the original shape
-node clip.js <url> --reframe crop                            # vertical, cropped to fill
+node clip.js <url> --reframe crop                            # vertical, cropped to fill (also: center-crop)
 node clip.js <url1> <url2> <url3>                            # batch: several URLs
 node clip.js --batch urls.txt                                # batch: one URL per line in a file
 node clip.js <url> --no-captions                             # skip auto captions
@@ -78,8 +78,10 @@ video and the rest of the queue. To fine-tune one video by hand, use Single mode
 ### Shape (TikTok / Shorts)
 
 - **9:16 Vertical** (default) renders 1080×1920.
-  - *Fit + blurred background* shows the whole frame over a blurred copy of itself.
-  - *Crop to fill* fills the screen by cropping the sides.
+  - *Fit + blurred background* (blur-fill) shows the whole frame over a blurred, slightly darkened copy of itself.
+  - *Crop to fill* (center-crop) fills the screen by cropping the sides.
+  - A lower max resolution makes the vertical frame smaller too (720 → 720×1280). A source that is already
+    vertical (e.g. a Short) fills the frame as-is.
 - **Original** keeps the source's shape, capped at 1080p.
 
 Vertical files end in `_vertical.mp4`.

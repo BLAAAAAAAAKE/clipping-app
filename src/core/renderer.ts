@@ -76,6 +76,9 @@ export function parseProbe(json: string): MediaInfo {
 
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
 
+/** How much darker the blurred background is in blur-fill mode (ffmpeg eq: -1..1, 0 = unchanged). */
+export const BLUR_BACKGROUND_BRIGHTNESS = -0.15;
+
 /** Output frame size: source size capped at maxHeight, both dimensions even (FR-12). */
 export function outputSize(info: Pick<MediaInfo, 'width' | 'height'>, maxHeight: number): { width: number; height: number } {
   const h = Math.min(info.height, maxHeight);
@@ -104,14 +107,15 @@ export function frameFilter(info: MediaInfo, o: EncodeOptions, input: string, ou
   if (o.reframe === 'crop') {
     return `[${input}]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1${tail}[${output}]`;
   }
-  // Blur-fit: the whole frame, centred, over a blurred, zoomed copy of itself. The background is
-  // blurred at 1/4 size for speed, then scaled back up.
+  // Blur-fit: the whole frame, centred, over a blurred, zoomed, darkened copy of itself. The
+  // background is blurred at 1/4 size for speed, then scaled back up. Darkening it (eq brightness)
+  // makes the real video and the captions stand out from it.
   const p = `${output}_`;
   const w4 = even(W / 4);
   const h4 = even(H / 4);
   return [
     `[${input}]split=2[${p}bg][${p}fg]`,
-    `[${p}bg]scale=${w4}:${h4}:force_original_aspect_ratio=increase,crop=${w4}:${h4},boxblur=10:2,scale=${W}:${H},setsar=1[${p}bgb]`,
+    `[${p}bg]scale=${w4}:${h4}:force_original_aspect_ratio=increase,crop=${w4}:${h4},boxblur=10:2,eq=brightness=${BLUR_BACKGROUND_BRIGHTNESS},scale=${W}:${H},setsar=1[${p}bgb]`,
     `[${p}fg]scale=${W}:${H}:force_original_aspect_ratio=decrease,setsar=1[${p}fgs]`,
     `[${p}bgb][${p}fgs]overlay=(W-w)/2:(H-h)/2${tail}[${output}]`,
   ].join(';');
